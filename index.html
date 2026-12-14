@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0e0f10">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Creste — riconosci le cime</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <main id="stage">
+    <section id="view-ar" class="view" data-view="ar">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="ar-canvas"></canvas>
+      <div class="heading" id="heading"><span id="heading-card">—</span><b id="heading-deg">—</b><small id="heading-pitch"></small></div>
+      <div class="ar-tools">
+        <button class="tool" id="btn-align" title="Allinea automaticamente sulla linea del cielo">Allinea</button>
+        <button class="tool ghost" id="btn-lines" title="Mostra o nascondi le creste disegnate">Linee on</button>
+        <button class="tool ghost" id="btn-calib" title="Calibrazione">Calibra</button>
+      </div>
+      <button class="tool sensors" id="btn-sensors" hidden>Attiva bussola e sensori</button>
+      <p class="hint" id="ar-hint">Trascina per rifinire la sovrapposizione</p>
+    </section>
+
+    <section id="view-pano" class="view" data-view="pano">
+      <canvas id="pano-canvas"></canvas>
+    </section>
+
+    <section id="view-map" class="view" data-view="map">
+      <div id="map"></div>
+      <div class="sheet map-sheet">
+        <div class="sheet-grip"></div>
+        <div class="map-actions">
+          <div class="picked" id="picked">Tocca la mappa per scegliere un punto (es. un bivacco)</div>
+          <div class="row">
+            <input id="zone-name" type="text" placeholder="Nome zona — es. Bivacco Rivero" maxlength="40">
+          </div>
+          <div class="row">
+            <button class="btn primary" id="btn-zone" disabled>Scarica zona</button>
+            <button class="btn" id="btn-observe" disabled>Osserva da qui</button>
+          </div>
+          <div class="row">
+            <button class="btn wide" id="btn-region">Scarica Piemonte + Valle d'Aosta</button>
+          </div>
+        </div>
+        <h3 class="sheet-title">Sul telefono</h3>
+        <ul class="packs" id="packs"></ul>
+        <p class="fine">Terreno: Terrain Tiles (AWS Open Data / Mapzen). Cime: © OpenStreetMap contributors (ODbL). Mappa: OpenTopoMap.</p>
+      </div>
+    </section>
+  </main>
+
+  <header class="topbar">
+    <div class="brand"><i class="mark"></i>Creste</div>
+    <div class="where" id="where">In attesa della posizione…</div>
+    <button class="pill" id="btn-pos" title="Torna alla posizione GPS">GPS</button>
+  </header>
+  <div class="progress" id="progress"><i></i></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <nav class="tabs">
+    <button data-tab="ar" class="on"><span>Inquadra</span></button>
+    <button data-tab="pano"><span>Panorama</span></button>
+    <button data-tab="map"><span>Zone</span></button>
+  </nav>
+
+  <aside class="sheet card" id="peak-card" hidden>
+    <button class="x" id="peak-close" aria-label="Chiudi">×</button>
+    <p class="eyebrow" id="peak-eyebrow"></p>
+    <h2 id="peak-name"></h2>
+    <dl class="stats">
+      <div><dt>Quota</dt><dd id="peak-ele"></dd></div>
+      <div><dt>Distanza</dt><dd id="peak-dist"></dd></div>
+      <div><dt>Direzione</dt><dd id="peak-dir"></dd></div>
+    </dl>
+    <div class="row">
+      <button class="btn" id="peak-pano">Vedi nel panorama</button>
+      <button class="btn" id="peak-map">Sulla mappa</button>
+    </div>
+  </aside>
+
+  <aside class="sheet card" id="calib" hidden>
+    <button class="x" id="calib-close" aria-label="Chiudi">×</button>
+    <p class="eyebrow">Calibrazione</p>
+    <h2>Allinea il disegno alla realtà</h2>
+    <label class="slider"><span>Campo visivo fotocamera</span><output id="o-fov"></output>
+      <input type="range" id="s-fov" min="40" max="95" step="0.5"></label>
+    <label class="slider"><span>Correzione bussola</span><output id="o-head"></output>
+      <input type="range" id="s-head" min="-30" max="30" step="0.1"></label>
+    <label class="slider"><span>Correzione inclinazione</span><output id="o-pitch"></output>
+      <input type="range" id="s-pitch" min="-15" max="15" step="0.1"></label>
+    <label class="slider"><span>Declinazione magnetica</span><output id="o-decl"></output>
+      <input type="range" id="s-decl" min="-5" max="8" step="0.1"></label>
+    <label class="check"><input type="checkbox" id="s-ridges"> Mostra le creste</label>
+    <div class="row">
+      <button class="btn" id="btn-reset">Azzera correzioni</button>
+    </div>
+    <p class="fine">Tieni il telefono lontano da oggetti metallici. Se il disegno ruota rispetto alle montagne, fai un "8" nell'aria per ricalibrare la bussola, poi premi Allinea.</p>
+  </aside>
+
+  <section class="intro" id="intro">
+    <div class="intro-inner">
+      <div class="intro-ridge" aria-hidden="true">
+        <svg viewBox="0 0 320 90" preserveAspectRatio="none"><path d="M0 80 L38 52 L58 62 L96 24 L118 40 L142 30 L176 8 L204 44 L226 36 L258 58 L290 46 L320 66" /><path class="far" d="M0 70 L30 60 L70 44 L104 50 L150 38 L190 40 L232 26 L262 42 L300 30 L320 38" /></svg>
+      </div>
+      <h1>Creste</h1>
+      <p class="lead">Inquadra le montagne: il telefono ricostruisce le creste dal modello del terreno e ti dice il nome di ogni cima. Funziona anche senza campo, se prima scarichi la zona.</p>
+      <button class="btn primary big" id="btn-start">Inizia — fotocamera e GPS</button>
+      <button class="btn ghost" id="btn-pano-only">Prova senza fotocamera (panorama)</button>
+      <p class="fine">Ti verranno chiesti i permessi per fotocamera, posizione e sensori di movimento.</p>
+    </div>
+  </section>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
