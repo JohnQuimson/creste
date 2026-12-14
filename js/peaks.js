@@ -3,8 +3,10 @@ import { haversine } from './geo.js';
 
 export const DATA_CACHE = 'creste-data-v1';
 const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
 ];
 
 // Le grandi cime "sempre in lista": vengono mostrate ovunque tu sia, se il terreno
@@ -31,16 +33,49 @@ function parseEle(v) {
   return m ? parseFloat(m[0]) : NaN;
 }
 
-export async function fetchPeaksBBox([s, w, n, e], signal) {
-  const q = `[out:json][timeout:180];(node["natural"="peak"]["name"](${s},${w},${n},${e});node["natural"="volcano"]["name"](${s},${w},${n},${e}););out body qt;`;
+// Le richieste grandi (es. tutta la regione) vanno in timeout: le dividiamo in blocchi.
+function splitBBox([s, w, n, e], maxLat = 0.7, maxLon = 1.1) {
+  const ny = Math.ceil((n - s) / maxLat), nx = Math.ceil((e - w) / maxLon), out = [];
+  for (let i = 0; i < ny; i++) for (let k = 0; k < nx; k++) {
+    out.push([s + ((n - s) * i) / ny, w + ((e - w) * k) / nx, s + ((n - s) * (i + 1)) / ny, w + ((e - w) * (k + 1)) / nx]
+      .map((v) => +v.toFixed(4)));
+  }
+  return out;
+}
+
+export async function fetchPeaksBBox(bbox, signal, onProgress) {
+  const cells = splitBBox(bbox);
+  const byId = new Map();
+  for (let i = 0; i < cells.length; i++) {
+    onProgress?.(i / cells.length, cells.length > 1 ? `Cime da OpenStreetMap ${i + 1}/${cells.length}…` : 'Cime da OpenStreetMap…');
+    let list, lastErr;
+    for (let round = 0; round < 3 && !list; round++) {
+      try { list = await overpass(cells[i], signal); }
+      catch (e) {
+        if (signal?.aborted) throw e;
+        lastErr = e;
+        await new Promise((r) => setTimeout(r, 3000 * (round + 1)));
+      }
+    }
+    if (!list) throw lastErr;
+    for (const p of list) byId.set(p.id, p);
+  }
+  return [...byId.values()];
+}
+
+async function overpass([s, w, n, e], signal) {
+  const q = `[out:json][timeout:120];(node["natural"="peak"]["name"](${s},${w},${n},${e});node["natural"="volcano"]["name"](${s},${w},${n},${e}););out body qt;`;
   let lastErr;
   for (const url of OVERPASS) {
     try {
       const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
       if (!res.ok) throw new Error(`Overpass ${res.status}`);
-      const j = await res.json();
-      return j.elements.map((el) => ({
+      const text = await res.text();
+      let j;
+      try { j = JSON.parse(text); } catch { throw new Error('risposta non valida dal server delle cime'); }
+      if (!Array.isArray(j.elements)) throw new Error(j.error || j.remark || 'server delle cime non disponibile');
+      return j.elements.filter((el) => el.tags?.name).map((el) => ({
         id: 'osm-' + el.id,
         name: el.tags['name:it'] || el.tags.name,
         lat: el.lat, lon: el.lon,
@@ -48,7 +83,7 @@ export async function fetchPeaksBBox([s, w, n, e], signal) {
       }));
     } catch (err) { if (signal?.aborted) throw err; lastErr = err; }
   }
-  throw lastErr;
+  throw new Error(`Cime non scaricate (${lastErr?.message || 'rete'})`);
 }
 
 const keyFor = (packId) => new Request(`/__creste/peaks/${packId}.json`);

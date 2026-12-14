@@ -32,7 +32,7 @@ export async function downloadPack(plan, { onProgress, signal } = {}) {
   const report = (label) => onProgress?.({ p: done / total, label });
 
   report('Cime da OpenStreetMap…');
-  const peaks = await fetchPeaksBBox(plan.peaksBBox, signal);
+  const peaks = await fetchPeaksBBox(plan.peaksBBox, signal, (p, label) => onProgress?.({ p: (p * 0.5) / total, label }));
   await savePeaks(plan.id, peaks);
   done++;
 
