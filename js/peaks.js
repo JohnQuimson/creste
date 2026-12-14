@@ -43,7 +43,39 @@ function splitBBox([s, w, n, e], maxLat = 0.7, maxLon = 1.1) {
   return out;
 }
 
+// File con tutte le cime di Piemonte + VdA, generato ogni mese dalla GitHub Action
+// "Aggiorna cime" (scripts/update-peaks.mjs) e servito dal sito stesso.
+export const REGION_FILE = 'data/peaks-piemonte-vda.json';
+let regionCache = null;
+export function regionPeaks() {
+  regionCache ||= fetch(REGION_FILE)
+    .then((r) => { if (!r.ok) throw new Error(`file cime ${r.status}`); return r.json(); })
+    .then((rows) => rows.map(([id, name, lat, lon, ele]) => ({ id: 'osm-' + id, name, lat, lon, ele: ele ?? NaN })))
+    .catch((e) => { regionCache = null; throw e; });
+  return regionCache;
+}
+const inBBox = (p, [s, w, n, e]) => p.lat >= s && p.lat <= n && p.lon >= w && p.lon <= e;
+const inside = (o, i) => i[0] >= o[0] && i[1] >= o[1] && i[2] <= o[2] && i[3] <= o[3];
+
 export async function fetchPeaksBBox(bbox, signal, onProgress) {
+  let local = [];
+  try { onProgress?.(0, 'Cime di Piemonte e VdA…'); local = (await regionPeaks()).filter((p) => inBBox(p, bbox)); }
+  catch (e) { console.warn(e); }
+  // zona centrata in Piemonte/VdA: bastano i dati del sito, niente server esterni
+  const c = [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2];
+  if (local.length && (inside(REGION_BBOX, bbox) || inBBox({ lat: c[0], lon: c[1] }, REGION_BBOX))) return local;
+  try {
+    const remote = await fetchOverpassBBox(bbox, signal, onProgress);
+    const byId = new Map(local.map((p) => [p.id, p]));
+    for (const p of remote) byId.set(p.id, p);
+    return [...byId.values()];
+  } catch (e) {
+    if (signal?.aborted || !local.length) throw e;
+    return local; // fuori regione i server non rispondono: teniamo almeno la parte in regione
+  }
+}
+
+async function fetchOverpassBBox(bbox, signal, onProgress) {
   const cells = splitBBox(bbox);
   const byId = new Map();
   for (let i = 0; i < cells.length; i++) {
