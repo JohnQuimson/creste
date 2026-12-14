@@ -1,6 +1,6 @@
 import { haversine, fmtKm, bboxAround } from './geo.js';
 import { MAX_DIST } from './dem.js';
-import { Orientation, startCamera, requestOrientationPermission, watchGPS } from './sensors.js';
+import { Orientation, startCamera, stopCamera, requestOrientationPermission, watchGPS } from './sensors.js';
 import { ARView } from './ar.js';
 import { Panorama } from './panorama.js';
 import { listPacks, regionPlan, zonePlan, estimateMB, downloadPack, removePack } from './packs.js';
@@ -11,7 +11,7 @@ const CARD = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO'
 const cardinal = (a) => CARD[Math.round(a / 22.5) % 16];
 
 // ---------------- impostazioni ----------------
-const DEFAULTS = { fov: 66, headingOffset: 0, pitchOffset: 0, declination: 3.2, ridges: true };
+const DEFAULTS = { camera: true, fov: 66, headingOffset: 0, pitchOffset: 0, declination: 3.2, ridges: true };
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('creste-settings') || '{}'));
 settings.save = () => {
   const { save, ...rest } = settings; void save;
@@ -67,6 +67,9 @@ function setView(v) {
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('on', s.dataset.view === v));
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === v));
   ar.setActive(v === 'ar'); pano.setActive(v === 'pano');
+  const vid = $('#video');
+  if (v !== 'ar' && vid.srcObject) stopCamera(vid);
+  else if (v === 'ar' && settings.camera && !vid.srcObject && state.camera) applyCamera();
   $('#calib').hidden = true;
   if (v === 'map') initMap();
   $('#peak-card').hidden = v === 'map' || !$('#peak-card').dataset.id;
@@ -178,15 +181,28 @@ $('#btn-sensors').onclick = async () => {
 async function startAR() {
   await enableSensors();
   setTimeout(() => { if (!orientation.f && $('#btn-sensors').hidden) toast('Nessun dato dai sensori di movimento: la vista non può seguirti', 4500); }, 2500);
-  try {
-    await startCamera($('#video'));
-    state.camera = true;
-  } catch (e) {
-    toast('Fotocamera non disponibile: ti mostro il panorama', 4000);
-    setView('pano'); return;
-  }
+  state.camera = true; // la vista "Inquadra" è attiva, con o senza fotocamera
+  await applyCamera();
   setView('ar');
 }
+
+async function applyCamera() {
+  const v = $('#video');
+  if (settings.camera) {
+    if (!v.srcObject) {
+      try { await startCamera(v); }
+      catch (e) { settings.camera = false; settings.save(); toast('Fotocamera non disponibile: uso la sagoma disegnata', 4000); }
+    }
+  } else stopCamera(v);
+  v.hidden = !settings.camera;
+  $('#btn-cam').textContent = settings.camera ? 'Camera on' : 'Camera off';
+  $('#btn-cam').classList.toggle('ghost', !settings.camera);
+  $('#btn-align').hidden = !settings.camera;
+  $('#btn-lines').hidden = !settings.camera; // a camera spenta la sagoma è sempre disegnata
+  $('#ar-hint').textContent = settings.camera ? 'Trascina per rifinire la sovrapposizione' : 'Muovi il telefono: la sagoma segue la bussola';
+  ar.request();
+}
+$('#btn-cam').onclick = async () => { settings.camera = !settings.camera; settings.save(); await applyCamera(); };
 
 $('#btn-start').onclick = async () => {
   $('#intro').hidden = true;
@@ -194,7 +210,10 @@ $('#btn-start').onclick = async () => {
   startGPS();
   await startAR();
 };
-$('#btn-pano-only').onclick = () => { $('#intro').hidden = true; startGPS(); setView('pano'); };
+$('#btn-pano-only').onclick = async () => {
+  $('#intro').hidden = true; localStorage.setItem('creste-started', '1');
+  settings.camera = false; settings.save(); startGPS(); await startAR();
+};
 
 $('#btn-pos').onclick = () => {
   if (!state.manual) return;

@@ -1,8 +1,8 @@
 // Vista fotocamera in realtà aumentata + allineamento automatico sulla linea del cielo.
-import { DEG, dirVec, vecToAzEl } from './geo.js';
+import { DEG, dirVec, vecToAzEl, angDiff } from './geo.js';
 import { BINS } from './horizon-core.js';
 import { dot } from './sensors.js';
-import { drawRidges, drawLabels } from './render.js';
+import { drawRidges, drawLabels, importance } from './render.js';
 
 export class ARView {
   constructor({ video, canvas, orientation, settings, onTapPeak, onHeading }) {
@@ -23,7 +23,8 @@ export class ARView {
 
   camera() {
     const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-    const vw = this.video.videoWidth || 1280, vh = this.video.videoHeight || 720;
+    const live = this.settings.camera && this.video.videoWidth;
+    const vw = live ? this.video.videoWidth : W, vh = live ? this.video.videoHeight : H;
     const fovLong = this.settings.fov * DEG;
     const s = Math.max(W / vw, H / vh);
     const focal = (Math.max(vw, vh) / 2 / Math.tan(fovLong / 2)) * s;
@@ -48,6 +49,12 @@ export class ARView {
     const ctx = this.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    const virtual = !this.settings.camera;
+    if (virtual) {
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, '#141d26'); sky.addColorStop(1, '#3f4c57');
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    }
     const cam = this.camera();
     if (!cam.B) return;
     const [heading, pitch] = vecToAzEl(cam.B.f);
@@ -56,21 +63,65 @@ export class ARView {
     const project = this.projector(cam);
     const half = Math.atan(Math.hypot(W, H) / 2 / cam.focal) / DEG + 4;
     const span = Math.abs(pitch) > 60 ? 180 : Math.min(180, half / Math.cos(Math.min(80, Math.abs(pitch)) * DEG));
-    if (this.settings.ridges) {
+    if (this.settings.ridges || virtual) {
       drawRidges(ctx, this.hz, project, heading - span, heading + span, {
+        fill: virtual ? '#14181b' : null, bottom: H * 4,
         bands: ['rgba(255,255,255,.95)', 'rgba(255,255,255,.8)', 'rgba(255,255,255,.62)', 'rgba(255,255,255,.45)', 'rgba(255,255,255,.3)'],
         widths: [2, 1.6, 1.3, 1.1, 1],
         horizon: 'rgba(255,214,140,.95)', horizonWidth: 2.2,
       });
     }
     const { hits } = drawLabels(ctx, this.peaks, project, { W, top: 86, selectedId: this.selectedId });
-    this.hits = hits;
+    this.hits = hits.concat(this.drawPointers(ctx, project, heading, W, H));
+  }
+
+  // Frecce ai bordi verso le cime più importanti fuori inquadratura
+  drawPointers(ctx, project, heading, W, H) {
+    const main = [...this.peaks].sort((a, b) => importance(b) - importance(a)).slice(0, 8);
+    const sides = { l: [], r: [] };
+    for (const p of main) {
+      const s = project(p.az, p.el);
+      if (s && s[0] >= 0 && s[0] <= W && s[1] >= 0 && s[1] <= H) continue;
+      const d = angDiff(p.az, heading);
+      (d < 0 ? sides.l : sides.r).push({ p, d });
+    }
+    const hits = [];
+    ctx.font = '600 15px "Barlow Condensed", system-ui, sans-serif';
+    for (const side of ['l', 'r']) {
+      sides[side].sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 3).forEach((it, i) => {
+        const y = H * 0.42 + i * 46;
+        const label = it.p.name.length > 18 ? it.p.name.slice(0, 17) + '…' : it.p.name;
+        const sub = `${Math.round(Math.abs(it.d))}° ${side === 'l' ? 'a sinistra' : 'a destra'}`;
+        const wl = ctx.measureText(label).width;
+        ctx.font = '400 10.5px "IBM Plex Mono", ui-monospace, monospace';
+        const w = Math.max(wl, ctx.measureText(sub).width) + 30;
+        const x = side === 'l' ? 8 : W - 8 - w;
+        ctx.fillStyle = 'rgba(14,15,16,.7)';
+        ctx.fillRect(x, y, w, 38);
+        ctx.fillStyle = it.p.top ? '#d62a1e' : '#f1d49b';
+        ctx.beginPath();
+        if (side === 'l') { ctx.moveTo(x + 6, y + 19); ctx.lineTo(x + 16, y + 11); ctx.lineTo(x + 16, y + 27); }
+        else { ctx.moveTo(x + w - 6, y + 19); ctx.lineTo(x + w - 16, y + 11); ctx.lineTo(x + w - 16, y + 27); }
+        ctx.fill();
+        const tx = side === 'l' ? x + 22 : x + 8;
+        ctx.fillStyle = '#f4efe6';
+        ctx.font = '600 15px "Barlow Condensed", system-ui, sans-serif';
+        ctx.fillText(label, tx, y + 16);
+        ctx.font = '400 10.5px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.fillStyle = 'rgba(244,239,230,.7)';
+        ctx.fillText(sub, tx, y + 31);
+        ctx.font = '600 15px "Barlow Condensed", system-ui, sans-serif';
+        hits.push({ x0: x, y0: y, x1: x + w, y1: y + 38, peak: it.p });
+      });
+    }
+    return hits;
   }
 
   // --- allineamento automatico -------------------------------------------------
   // Trova la linea cielo/montagna nell'immagine e cerca la correzione di bussola e
   // inclinazione che la sovrappone meglio all'orizzonte calcolato dal terreno.
   autoAlign() {
+    if (!this.settings.camera) return { ok: false, reason: 'Con la fotocamera spenta non c\'è nulla da allineare' };
     if (!this.hz || !this.video.videoWidth) return { ok: false, reason: 'Nessun dato' };
     const cam = this.camera();
     if (!cam.B) return { ok: false, reason: 'Sensori non pronti' };

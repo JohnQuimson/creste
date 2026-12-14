@@ -11,6 +11,12 @@ export async function startCamera(video) {
   return stream;
 }
 
+export function stopCamera(video) {
+  const st = video.srcObject;
+  if (st) st.getTracks().forEach((t) => t.stop());
+  video.srcObject = null;
+}
+
 export async function requestOrientationPermission() {
   const D = window.DeviceOrientationEvent;
   if (D && typeof D.requestPermission === 'function') {
