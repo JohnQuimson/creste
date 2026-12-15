@@ -58,6 +58,16 @@ export function tilesAround(z, lat, lon, radius) {
   return tilesForBBox(z, s, w, n, e);
 }
 
+// Come tilesAround, ma solo i tile che toccano davvero il cerchio (niente angoli sprecati)
+export function tilesInCircle(z, lat, lon, radius) {
+  const px = lon2px(lon, z) / 256, py = lat2px(lat, z) / 256;
+  const r = radius / ((2 * Math.PI * R_EARTH * Math.cos(lat * DEG)) / 2 ** z);
+  return tilesAround(z, lat, lon, radius).filter(([, x, y]) => {
+    const dx = Math.max(x - px, 0, px - x - 1), dy = Math.max(y - py, 0, py - y - 1);
+    return dx * dx + dy * dy <= r * r;
+  });
+}
+
 // Direzione (azimut/elevazione in gradi) -> vettore unitario ENU (x est, y nord, z su)
 export function dirVec(azDeg, elDeg) {
   const a = azDeg * DEG, e = elDeg * DEG, c = Math.cos(e);

@@ -52,7 +52,8 @@ export class Orientation {
     this.absolute = false;
     this.listeners = new Set();
     this.yaw = null;      // iOS: scostamento fra lo zero del giroscopio e il nord della bussola
-    this._yawOut = 0;     // letture di bussola consecutive molto diverse (per riallinearsi)
+    this._acq = [];       // letture raccolte mentre si aggancia il nord
+    this._drift = 0; this._driftN = 0;
     this._onAbs = (e) => this._handle(e, true);
     this._onRel = (e) => this._handle(e, false);
   }
@@ -102,18 +103,29 @@ export class Orientation {
     for (const fn of this.listeners) fn();
   }
 
+  // Il nord si aggancia con la mediana delle prime letture e poi resta bloccato: le montagne
+  // non devono inseguire le oscillazioni della bussola. Si corregge, piano, solo se la
+  // bussola resta lontana per diversi secondi (deriva del giroscopio o aggancio sbagliato).
   _updateYaw(off) {
-    if (this.yaw == null) { this.yaw = off; return; }
-    const d = wrap180(off - this.yaw);
-    if (Math.abs(d) > 25) {
-      // una lettura isolata molto diversa è un disturbo; se dura (~1 s) la bussola ha
-      // ragione (ricalibrata o telefono ruotato molto in fretta): mi riallineo
-      if (++this._yawOut < 40) return;
-      this.yaw = off; this._yawOut = 0; return;
+    if (this._acq) {
+      this._acq.push(off);
+      const r = this._acq[0], d = this._acq.map((o) => wrap180(o - r)).sort((a, b) => a - b);
+      this.yaw = wrap180(r + d[d.length >> 1]);
+      if (this._acq.length >= 60) { this._acq = null; this._drift = 0; this._driftN = 0; }
+      return;
     }
-    this._yawOut = 0;
-    this.yaw = wrap180(this.yaw + d * 0.03);
+    this._drift += (wrap180(off - this.yaw) - this._drift) * 0.02;
+    this._driftN = Math.abs(this._drift) > 6 ? this._driftN + 1 : 0;
+    if (this._driftN > 300) this._fixing = true;
+    if (this._fixing) {
+      const step = Math.max(-0.06, Math.min(0.06, this._drift));
+      this.yaw = wrap180(this.yaw + step); this._drift -= step;
+      if (Math.abs(this._drift) < 1) { this._fixing = false; this._driftN = 0; }
+    }
   }
+  // Ricentra: dimentica il nord agganciato e lo rilegge da capo
+  recenter() { this.yaw = null; this._acq = []; this._fixing = false; }
+
   // Base camera con correzioni (gradi): heading (+ declinazione) e pitch
   basis(headingOffset = 0, pitchOffset = 0) {
     if (!this.f) return null;

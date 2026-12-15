@@ -43,7 +43,7 @@ function splitBBox([s, w, n, e], maxLat = 0.7, maxLon = 1.1) {
   return out;
 }
 
-// File con tutte le cime di Piemonte + VdA, generato ogni mese dalla GitHub Action
+// File con tutte le cime di Piemonte + VdA, generato dalla GitHub Action
 // "Aggiorna cime" (scripts/update-peaks.mjs) e servito dal sito stesso.
 export const REGION_FILE = 'data/peaks-piemonte-vda.json';
 let regionCache = null;
