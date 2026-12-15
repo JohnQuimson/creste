@@ -1,10 +1,10 @@
 // Disegno condiviso della vista Inquadra: creste, orizzonte, etichette delle cime.
-import { BINS, MAX_RIDGES } from './horizon-core.js';
+import { MAX_RIDGES } from './horizon-core.js';
 
 const BANDS = [3000, 10000, 30000, 80000, Infinity];
 
 export function drawRidges(ctx, hz, project, az0, az1, style) {
-  const step = 360 / BINS;
+  const BINS = hz.rCount.length, step = 360 / BINS;
   let b0 = Math.floor(az0 / step), b1 = Math.ceil(az1 / step);
   if (b1 - b0 > BINS) b1 = b0 + BINS;
   const paths = BANDS.map(() => new Path2D());
@@ -25,13 +25,17 @@ export function drawRidges(ctx, hz, project, az0, az1, style) {
         const err = Math.abs(dn - d) / d;
         if (err < bestErr && Math.abs(hz.rAng[nb * MAX_RIDGES + k] - a) < 1.2) { bestErr = err; best = k; }
       }
-      if (best < 0) continue;
+      if (best < 0 || (j === c - 1 && best === cn - 1)) continue; // l'ultima è la linea del cielo, disegnata sotto
       const p = project(az, a), q = project(azN, hz.rAng[nb * MAX_RIDGES + best]);
       if (!p || !q || Math.abs(p[0] - q[0]) > 60) continue;
       const band = BANDS.findIndex((x) => d < x);
       paths[band].moveTo(p[0], p[1]); paths[band].lineTo(q[0], q[1]);
     }
-    const hp = project(az, hz.horizon[b]);
+  }
+  // linea del cielo: più fitta delle altre creste
+  const N = hz.horizon.length, st = 360 / N, e0 = Math.floor(az0 / st), e1 = Math.min(Math.ceil(az1 / st), e0 + N);
+  for (let e = e0; e <= e1; e++) {
+    const hp = project(e * st, hz.horizon[((e % N) + N) % N]);
     if (hp) {
       if (!hzStarted) { horizonPath.moveTo(hp[0], hp[1]); hzStarted = true; } else horizonPath.lineTo(hp[0], hp[1]);
       hzPts.push(hp);
@@ -47,12 +51,13 @@ export function drawRidges(ctx, hz, project, az0, az1, style) {
     ctx.fillStyle = style.fill;
     ctx.fill(f);
   }
-  ctx.lineCap = 'round';
+  ctx.lineCap = ctx.lineJoin = 'round';
   for (let i = BANDS.length - 1; i >= 0; i--) {
     ctx.strokeStyle = style.bands[i];
     ctx.lineWidth = style.widths[i];
     ctx.stroke(paths[i]);
   }
+  ctx.strokeStyle = 'rgba(14,15,16,.45)'; ctx.lineWidth = style.horizonWidth + 2; ctx.stroke(horizonPath); // contorno scuro: il profilo stacca anche sul cielo chiaro
   ctx.strokeStyle = style.horizon;
   ctx.lineWidth = style.horizonWidth;
   ctx.stroke(horizonPath);

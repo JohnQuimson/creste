@@ -82,6 +82,7 @@ const scheda = new Scheda({
 });
 const zone = new Zone({
   observer, gps: () => state.gps, all: allPeaks, onStatus: renderStatus,
+  warm: (points) => worker.postMessage({ type: 'warm', points }),
   onPacks: async () => { await reloadPeaks(); renderStatus(); state.computedAt = null; maybeRecompute(); },
   onObserve: (pt) => { state.manual = pt; clearTarget(); renderStatus(); compute(pt); openAR(); },
 });
@@ -162,15 +163,17 @@ let jobId = 0;
 const PHASES = { terreno: [0, 0.45], orizzonte: [0.45, 0.9], cime: [0.9, 1] };
 worker.onmessage = (e) => {
   const m = e.data;
-  if (m.id !== jobId) return;
+  if (m.id !== jobId || m.type === 'warmed') return;
   if (m.type === 'progress') { if (!zone.busy) { const [a, b] = PHASES[m.phase]; progress(a + (b - a) * m.p); } return; }
   state.computing = false; if (!zone.busy) progress(null);
   if (m.type === 'error') toast(m.message, 4200);
-  if (m.type === 'result') {
+  const old = state.result;
+  // spostandosi di poco si tiene il profilo fine finché non è pronto quello nuovo
+  if (m.type === 'result' && (m.final || !old?.final || haversine(old.observer.lat, old.observer.lon, m.observer.lat, m.observer.lon) > 1000)) {
     state.result = m; state.visible = new Set(m.peaks.map((p) => p.id));
     ar.setData(m, m.peaks); placeTarget(); renderStatus(); sole.refresh();
     if (state.view === 'peaks') vette.render();
-    if (!m.peaks.length) toast('Da qui non si vede nessuna vetta');
+    if (m.final && !m.peaks.length) toast('Da qui non si vede nessuna vetta');
   }
   if (state.pending) { const p = state.pending; state.pending = null; compute(p); }
 };

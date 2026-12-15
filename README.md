@@ -10,7 +10,8 @@ principio di PeakVisor: niente intelligenza artificiale sull'immagine, ma **geom
    - z9 entro 120 km;
    - z8 fino a 250 km.
 3. **Orizzonte:** da dove sei partono 3600 raggi (uno ogni 0,1°). Lungo ognuno si calcola l'angolo di
-   elevazione del terreno, tenendo conto della **curvatura terrestre e della rifrazione** (k = 0,13).
+   elevazione del terreno (poi il profilo si rifinisce: 0,025° e terreno Mapterhorn da 7 a 54 m/pixel, scaricato solo
+   dove passano le creste), tenendo conto della **curvatura terrestre e della rifrazione** (k = 0,13).
    Il massimo è la linea del cielo. I tratti visibili che "culminano" sono le **creste** intermedie.
 4. **Cime:** per ogni vetta presa da OpenStreetMap si controlla la linea di vista. È visibile
    solo se nessun terreno in mezzo la copre.
@@ -94,7 +95,9 @@ Il service worker usa la rete quando c'è (ogni deploy arriva subito) e la copia
 - La bussola dei telefoni sbaglia spesso di 5–15°. Per questo esistono Ricentra e Allinea. L'allineamento automatico è volutamente semplice: dà il meglio con un cielo pulito
   e un orizzonte netto, peggio con nuvole basse, nebbia o neve contro un cielo chiaro.
 - Sulle cime molto ripide i dati del terreno sono smussati e più bassi del vero (Monviso circa 100 m):
-  la sagoma ne risente, le quote scritte e il modello 3D no (usa un terreno più preciso).
+  vale solo per il profilo di massima, che compare per primo o quando manca la rete e il terreno fine non è salvato.
+- Il terreno fine pesa fino a circa 14 MB per panorama. Con una zona si salva quello visto dal centro e da tre
+  punti attorno; altrove, senza rete, il profilo resta più morbido.
 - Il modello 3D scarica circa 5–9 MB per vetta la prima volta. Con una zona si salvano quelli delle 3
   vette più alte; le altre, senza rete, si vedono con un terreno più grossolano e colori naturali.
 - Le foto del modello 3D sono prese dall'alto: sulle pareti verticali il dettaglio della roccia è in
@@ -108,7 +111,7 @@ Il service worker usa la rete quando c'è (ogni deploy arriva subito) e la copia
 
 - **Terreno:** Terrain Tiles su AWS Open Data (Mapzen). Fonti: SRTM, EU-DEM e altre (vedi la
   documentazione di `tilezen/joerd`).
-- **Terreno del modello 3D:** © Mapterhorn (mapterhorn.com/attribution). In Valle d'Aosta DTM a 2 m della
+- **Terreno del modello 3D e del profilo fine:** © Mapterhorn (mapterhorn.com/attribution). In Valle d'Aosta DTM a 2 m della
   Regione Autonoma Valle d'Aosta, in Piemonte DTM a 5 m (ICE 2009-2011) della Regione Piemonte, CC BY 4.0.
 - **Immagini del modello 3D:** swisstopo SWISSIMAGE (Valle d'Aosta e Svizzera), IGN (Francia), Esri World
   Imagery (altrove, secondo le condizioni d'uso di Esri), Sentinel-2 cloudless 2024 di EOX (CC BY-NC-SA 4.0,

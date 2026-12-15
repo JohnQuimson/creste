@@ -1,11 +1,12 @@
 // Scheda Zone: il cerchio è fisso sullo schermo, la mappa ci scorre sotto. Spostando e
 // zoomando la mappa si sceglie dove e quanto grande è l'area da scaricare.
 import { $, esc, num, toast, progress } from './ui.js';
-import { haversine, fmtKm, DEG } from './geo.js';
+import { haversine, destination, fmtKm, DEG } from './geo.js';
 import { listPacks, zonePlan, planFor, estimateMB, downloadPack, removePack, verifyPack, markPack, zoneContaining, packRadius, MAX_RADIUS } from './packs.js';
 import { prefetchInfo } from './info.js';
 import { prefetch3D } from './relief.js';
 
+const SKY_MB = 10; // terreno fine per il profilo delle creste visto dalla zona
 const MODELS = 3, MODEL_MB = 7; // modelli 3D salvati con la zona: le vette più alte
 
 const START = 12000; // raggio proposto all'apertura
@@ -87,7 +88,7 @@ export class Zone {
     }
     main.textContent = `${fmtKm(c.radius)} attorno a questo punto`;
     if (big) sub.textContent = 'Area troppo grande: avvicina la mappa per scaricarla.';
-    else if (full) sub.textContent = `${this.peaks ? `${num(this.inside(c).length)} vette, c` : 'C'}irca ${estimateMB(zonePlan(c.lat, c.lon, c.radius)) + MODEL_MB * Math.min(MODELS, this.peaks ? this.inside(c).length : 0)} MB`;
+    else if (full) sub.textContent = `${this.peaks ? `${num(this.inside(c).length)} vette, c` : 'C'}irca ${estimateMB(zonePlan(c.lat, c.lon, c.radius)) + SKY_MB + MODEL_MB * Math.min(MODELS, this.peaks ? this.inside(c).length : 0)} MB`;
   }
 
   me() {
@@ -113,7 +114,7 @@ export class Zone {
     const area = plan.radius ? this.L.circle([plan.lat, plan.lon], { radius: plan.radius, color: '#d62a1e', weight: 3, dashArray: '6 6', fill: false, interactive: false }).addTo(this.map) : null;
     try {
       const { pack, check } = await downloadPack(plan, { signal: this.busy.signal, onProgress: ({ p, label }) => { progress(p); $('#zone-sub').textContent = label; } });
-      if (check.ok) { toast(`${pack.name} è pronta: funziona senza rete`, 4000); if (plan.best) { prefetchInfo(plan.best); const top = plan.best.slice(0, MODELS); prefetch3D(top).then((ok) => ok && toast(`Salvati anche i modelli 3D: ${top.map((p) => p.name).join(', ')}`, 4000)); } }
+      if (check.ok) { toast(`${pack.name} è pronta: funziona senza rete`, 4000); if (plan.radius) this.ctx.warm([[0, 0], [0, 0.6], [120, 0.6], [240, 0.6]].map(([a, k]) => { const [lat, lon] = destination(plan.lat, plan.lon, a, plan.radius * k); return { lat, lon }; })); if (plan.best) { prefetchInfo(plan.best); const top = plan.best.slice(0, MODELS); prefetch3D(top).then((ok) => ok && toast(`Salvati anche i modelli 3D: ${top.map((p) => p.name).join(', ')}`, 4000)); } }
       else toast(`Mancano ${check.missing} pezzi di terreno. Apri “Zone scaricate” e premi Completa.`, 6000);
     } catch (e) {
       toast(e.name === 'AbortError' ? 'Download annullato' : `Download non riuscito: ${e.message}`, 4500);

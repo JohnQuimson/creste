@@ -1,6 +1,5 @@
 // Vista fotocamera in realtà aumentata + allineamento automatico sulla linea del cielo.
 import { DEG, dirVec, vecToAzEl, angDiff } from './geo.js';
-import { BINS } from './horizon-core.js';
 import { dot } from './sensors.js';
 import { drawRidges, drawLabels, drawSunPath, drawSunMarks, importance, hitAt, roundPoly } from './render.js';
 
@@ -89,7 +88,7 @@ export class ARView {
         fill: virtual ? '#14181b' : null, bottom: H * 4,
         bands: ['rgba(255,255,255,.9)', 'rgba(255,255,255,.7)', 'rgba(255,255,255,.5)', 'rgba(255,255,255,.34)', 'rgba(255,255,255,.22)'],
         widths: [1.8, 1.4, 1.2, 1, 1],
-        horizon: 'rgba(255,214,140,.95)', horizonWidth: 2.2,
+        horizon: 'rgba(255,214,140,.95)', horizonWidth: 1.8,
       });
     }
     if (this.sun) drawSunPath(ctx, this.sun, project);
@@ -203,7 +202,7 @@ export class ARView {
       obs.push(vecToAzEl([v[0] / l, v[1] / l, v[2] / l]));
     }
     if (obs.length < 30) return { ok: false, reason: 'Linea del cielo poco chiara' };
-    const Hz = this.hz.horizon;
+    const Hz = this.hz.horizon, BINS = Hz.length;
     const hAt = (az) => {
       const f = ((((az % 360) + 360) % 360) * BINS) / 360, i = Math.floor(f) % BINS, t = f - Math.floor(f);
       return Hz[i] * (1 - t) + Hz[(i + 1) % BINS] * t;
