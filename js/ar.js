@@ -2,11 +2,15 @@
 import { DEG, dirVec, vecToAzEl, angDiff } from './geo.js';
 import { BINS } from './horizon-core.js';
 import { dot } from './sensors.js';
-import { drawRidges, drawLabels, importance } from './render.js';
+import { drawRidges, drawLabels, importance, hitAt } from './render.js';
+
+export const MAX_ZOOM = 8;
+const CARD8 = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 
 export class ARView {
-  constructor({ video, canvas, orientation, settings, onTapPeak, onHeading }) {
-    Object.assign(this, { video, canvas, orientation, settings, onTapPeak, onHeading });
+  constructor({ video, canvas, orientation, settings, onTapPeak, onZoom, bottomInset }) {
+    Object.assign(this, { video, canvas, orientation, settings, onTapPeak, onZoom, bottomInset });
+    this.zoom = 1;
     this.ctx = canvas.getContext('2d');
     this.hz = null; this.peaks = []; this.hits = []; this.selectedId = null;
     this.active = false; this._raf = 0;
@@ -19,6 +23,15 @@ export class ARView {
 
   setData(hz, peaks) { this.hz = hz; this.peaks = peaks; this.request(); }
   setActive(on) { this.active = on; if (on) this.request(); }
+  // Zoom digitale: ingrandisce il video attorno al centro e moltiplica la focale, così
+  // disegno e immagine restano sovrapposti.
+  setZoom(z) {
+    this.zoom = Math.min(MAX_ZOOM, Math.max(1, z));
+    this.video.style.transform = this.zoom > 1.001 ? `scale(${this.zoom})` : '';
+    this.onZoom?.(this.zoom);
+    this.request();
+  }
+
   request() { if (this.active && !this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.draw(); }); }
 
   camera() {
@@ -26,7 +39,7 @@ export class ARView {
     const live = this.settings.camera && this.video.videoWidth;
     const vw = live ? this.video.videoWidth : W, vh = live ? this.video.videoHeight : H;
     const fovLong = this.settings.fov * DEG;
-    const s = Math.max(W / vw, H / vh);
+    const s = Math.max(W / vw, H / vh) * this.zoom;
     const focal = (Math.max(vw, vh) / 2 / Math.tan(fovLong / 2)) * s;
     const B = this.orientation.basis(this.settings.headingOffset + this.settings.declination, this.settings.pitchOffset);
     return { W, H, vw, vh, s, focal, B };
@@ -58,25 +71,56 @@ export class ARView {
     const cam = this.camera();
     if (!cam.B) return;
     const [heading, pitch] = vecToAzEl(cam.B.f);
-    this.onHeading?.(heading, pitch);
-    if (!this.hz) return;
+    const ribbonY = H - (this.bottomInset?.() ?? 0) - 44;
+    if (!this.hz) { this.drawCompass(ctx, cam, heading, pitch, W, ribbonY); return; }
     const project = this.projector(cam);
     const half = Math.atan(Math.hypot(W, H) / 2 / cam.focal) / DEG + 4;
     const span = Math.abs(pitch) > 60 ? 180 : Math.min(180, half / Math.cos(Math.min(80, Math.abs(pitch)) * DEG));
     if (this.settings.ridges || virtual) {
       drawRidges(ctx, this.hz, project, heading - span, heading + span, {
         fill: virtual ? '#14181b' : null, bottom: H * 4,
-        bands: ['rgba(255,255,255,.95)', 'rgba(255,255,255,.8)', 'rgba(255,255,255,.62)', 'rgba(255,255,255,.45)', 'rgba(255,255,255,.3)'],
-        widths: [2, 1.6, 1.3, 1.1, 1],
+        bands: ['rgba(255,255,255,.9)', 'rgba(255,255,255,.7)', 'rgba(255,255,255,.5)', 'rgba(255,255,255,.34)', 'rgba(255,255,255,.22)'],
+        widths: [1.8, 1.4, 1.2, 1, 1],
         horizon: 'rgba(255,214,140,.95)', horizonWidth: 2.2,
       });
     }
-    const { hits } = drawLabels(ctx, this.peaks, project, { W, top: 86, selectedId: this.selectedId });
-    this.hits = hits.concat(this.drawPointers(ctx, project, heading, W, H));
+    const { hits } = drawLabels(ctx, this.peaks, project, { W, H: ribbonY - 10, top: 64, selectedId: this.selectedId });
+    this.hits = hits.concat(this.drawPointers(ctx, project, heading, W, H, ribbonY));
+    this.drawCompass(ctx, cam, heading, pitch, W, ribbonY);
   }
 
-  // Frecce ai bordi verso le cime più importanti fuori inquadratura
-  drawPointers(ctx, project, heading, W, H) {
+  // Bussola a righello in basso, alla scala vera dell'inquadratura (segue lo zoom)
+  drawCompass(ctx, cam, heading, pitch, W, y) {
+    const ppd = cam.focal * DEG; // pixel per grado al centro
+    const step = ppd > 22 ? 1 : ppd > 9 ? 5 : 10, label = ppd > 22 ? 5 : ppd > 9 ? 15 : 30;
+    const g = ctx.createLinearGradient(0, y - 6, 0, y + 40);
+    g.addColorStop(0, 'rgba(14,15,16,0)'); g.addColorStop(0.35, 'rgba(14,15,16,.55)'); g.addColorStop(1, 'rgba(14,15,16,.7)');
+    ctx.fillStyle = g; ctx.fillRect(0, y - 6, W, 50);
+    ctx.textAlign = 'center';
+    ctx.font = '500 10.5px "IBM Plex Mono", ui-monospace, monospace';
+    const half = W / 2 / ppd + step;
+    for (let a = Math.ceil((heading - half) / step) * step; a <= heading + half; a += step) {
+      const x = W / 2 + (a - heading) * ppd, n = ((Math.round(a) % 360) + 360) % 360;
+      if (Math.abs(x - W / 2) < 34) continue; // spazio per la lettura centrale
+      const card = n % 45 === 0, lab = n % label === 0;
+      ctx.fillStyle = card ? '#f4efe6' : lab ? 'rgba(244,239,230,.7)' : 'rgba(244,239,230,.35)';
+      ctx.fillRect(x - 0.5, y, 1, card ? 9 : lab ? 6 : 4);
+      if (card) { ctx.font = '600 13px "Barlow Condensed", system-ui, sans-serif'; ctx.fillText(CARD8[n / 45], x, y + 23); ctx.font = '500 10.5px "IBM Plex Mono", ui-monospace, monospace'; }
+      else if (lab) ctx.fillText(String(n), x, y + 22);
+    }
+    // lettura centrale: direzione e inclinazione
+    const n = ((Math.round(heading) % 360) + 360) % 360;
+    ctx.fillStyle = '#d62a1e'; ctx.fillRect(W / 2 - 1, y - 4, 2, 12);
+    ctx.fillStyle = '#f4efe6';
+    ctx.font = '500 14px "IBM Plex Mono", ui-monospace, monospace'; ctx.fillText(`${n}°`, W / 2, y + 24);
+    ctx.fillStyle = 'rgba(244,239,230,.6)';
+    ctx.font = '400 10px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillText(`${pitch >= 0 ? '+' : ''}${pitch.toFixed(0)}°`, W / 2, y + 37);
+    ctx.textAlign = 'left';
+  }
+
+  // Frecce ai bordi verso le cime più importanti fuori inquadratura (al massimo 2 per lato)
+  drawPointers(ctx, project, heading, W, H, ribbonY) {
     const main = [...this.peaks].sort((a, b) => importance(b) - importance(a)).slice(0, 8);
     const sides = { l: [], r: [] };
     for (const p of main) {
@@ -86,34 +130,36 @@ export class ARView {
       (d < 0 ? sides.l : sides.r).push({ p, d });
     }
     const hits = [];
-    ctx.font = '600 15px "Barlow Condensed", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
     for (const side of ['l', 'r']) {
-      sides[side].sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 3).forEach((it, i) => {
-        const y = H * 0.42 + i * 46;
-        const label = it.p.name.length > 18 ? it.p.name.slice(0, 17) + '…' : it.p.name;
-        const sub = `${Math.round(Math.abs(it.d))}° ${side === 'l' ? 'a sinistra' : 'a destra'}`;
+      sides[side].sort((a, b) => Math.abs(a.d) - Math.abs(b.d)).slice(0, 2).forEach((it, i) => {
+        const y = ribbonY - 82 - i * 30; // sopra la bussola e il pulsante zoom
+        const label = it.p.name.length > 16 ? it.p.name.slice(0, 15) + '…' : it.p.name;
+        const deg = `${Math.round(Math.abs(it.d))}°`;
+        ctx.font = '600 14px "Barlow Condensed", system-ui, sans-serif';
         const wl = ctx.measureText(label).width;
-        ctx.font = '400 10.5px "IBM Plex Mono", ui-monospace, monospace';
-        const w = Math.max(wl, ctx.measureText(sub).width) + 30;
-        const x = side === 'l' ? 8 : W - 8 - w;
-        ctx.fillStyle = 'rgba(14,15,16,.7)';
-        ctx.fillRect(x, y, w, 38);
+        ctx.font = '400 10px "IBM Plex Mono", ui-monospace, monospace';
+        const wd = ctx.measureText(deg).width;
+        const w = wl + wd + 30;
+        const x = side === 'l' ? 6 : W - 6 - w;
+        ctx.fillStyle = 'rgba(14,15,16,.62)';
+        ctx.fillRect(x, y, w, 24);
         ctx.fillStyle = it.p.top ? '#d62a1e' : '#f1d49b';
         ctx.beginPath();
-        if (side === 'l') { ctx.moveTo(x + 6, y + 19); ctx.lineTo(x + 16, y + 11); ctx.lineTo(x + 16, y + 27); }
-        else { ctx.moveTo(x + w - 6, y + 19); ctx.lineTo(x + w - 16, y + 11); ctx.lineTo(x + w - 16, y + 27); }
+        if (side === 'l') { ctx.moveTo(x + 5, y + 12); ctx.lineTo(x + 12, y + 6); ctx.lineTo(x + 12, y + 18); }
+        else { ctx.moveTo(x + w - 5, y + 12); ctx.lineTo(x + w - 12, y + 6); ctx.lineTo(x + w - 12, y + 18); }
         ctx.fill();
-        const tx = side === 'l' ? x + 22 : x + 8;
+        const tx = side === 'l' ? x + 17 : x + 7;
         ctx.fillStyle = '#f4efe6';
-        ctx.font = '600 15px "Barlow Condensed", system-ui, sans-serif';
-        ctx.fillText(label, tx, y + 16);
-        ctx.font = '400 10.5px "IBM Plex Mono", ui-monospace, monospace';
-        ctx.fillStyle = 'rgba(244,239,230,.7)';
-        ctx.fillText(sub, tx, y + 31);
-        ctx.font = '600 15px "Barlow Condensed", system-ui, sans-serif';
-        hits.push({ x0: x, y0: y, x1: x + w, y1: y + 38, peak: it.p });
+        ctx.font = '600 14px "Barlow Condensed", system-ui, sans-serif';
+        ctx.fillText(label, tx, y + 13);
+        ctx.fillStyle = 'rgba(244,239,230,.6)';
+        ctx.font = '400 10px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.fillText(deg, tx + wl + 5, y + 13);
+        hits.push({ x0: x, y0: y, x1: x + w, y1: y + 24, peak: it.p });
       });
     }
+    ctx.textBaseline = 'alphabetic';
     return hits;
   }
 
@@ -179,12 +225,24 @@ export class ARView {
     return { ok: true, dh: best.dh, dp: best.dp, err: best.c };
   }
 
+  // Un dito: corregge a mano bussola e inclinazione. Due dita: zoom. Tocco: scheda cima.
   _bindGestures() {
-    let last = null, moved = false;
-    const c = this.canvas;
-    c.addEventListener('pointerdown', (e) => { last = [e.clientX, e.clientY]; moved = false; c.setPointerCapture(e.pointerId); });
+    const c = this.canvas, pts = new Map();
+    let last = null, moved = false, pinch0 = null, zoom0 = 1;
+    c.addEventListener('pointerdown', (e) => {
+      pts.set(e.pointerId, [e.clientX, e.clientY]); c.setPointerCapture(e.pointerId);
+      if (pts.size === 1) { last = [e.clientX, e.clientY]; moved = false; }
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); zoom0 = this.zoom; moved = true; }
+    });
     c.addEventListener('pointermove', (e) => {
-      if (!last) return;
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size >= 2) {
+        const [a, b] = [...pts.values()];
+        if (pinch0) this.setZoom(zoom0 * (Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch0));
+        return;
+      }
+      if (!last || pinch0) return;
       const dx = e.clientX - last[0], dy = e.clientY - last[1];
       if (!moved && Math.hypot(dx, dy) < 8) return;
       moved = true;
@@ -192,17 +250,23 @@ export class ARView {
       this.settings.headingOffset -= Math.atan(dx / f) / DEG;
       this.settings.pitchOffset += Math.atan(dy / f) / DEG;
       last = [e.clientX, e.clientY];
+      this.onDrag?.();
       this.request();
     });
-    c.addEventListener('pointerup', (e) => {
+    const up = (e) => {
+      if (!pts.delete(e.pointerId)) return;
+      if (pts.size > 0) { last = null; return; } // si alza un dito dello zoom: niente trascinamento
       if (!moved) {
-        const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-        const h = this.hits.find((h) => x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1);
+        const r = c.getBoundingClientRect();
+        const h = hitAt(this.hits, e.clientX - r.left, e.clientY - r.top);
         this.selectedId = h ? h.peak.id : null;
         this.onTapPeak?.(h?.peak || null);
         this.request();
-      } else this.settings.save?.();
-      last = null;
-    });
+      } else if (!pinch0) this.settings.save?.();
+      last = null; pinch0 = null;
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.setZoom(this.zoom * (1 - e.deltaY * 0.0015)); }, { passive: false });
   }
 }

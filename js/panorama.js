@@ -1,7 +1,7 @@
 // Panorama a 360° calcolato dal terreno, senza fotocamera: trascina per girarti.
 import { angDiff } from './geo.js';
 import { BINS } from './horizon-core.js';
-import { drawRidges, drawLabels } from './render.js';
+import { drawRidges, drawLabels, hitAt } from './render.js';
 
 const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 
@@ -64,7 +64,7 @@ export class Panorama {
       else if (n % 15 === 0) ctx.fillText(String(n), x, y + 22);
     }
     ctx.textAlign = 'left';
-    const { hits } = drawLabels(ctx, this.peaks, project, { W, top: 86, selectedId: this.selectedId });
+    const { hits } = drawLabels(ctx, this.peaks, project, { W, H: y - 8, top: 64, selectedId: this.selectedId });
     this.hits = hits;
   }
 
@@ -89,7 +89,7 @@ export class Panorama {
       pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null;
       if (!moved && pts.size === 0) {
         const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-        const h = this.hits.find((h) => x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1);
+        const h = hitAt(this.hits, x, y);
         this.selectedId = h ? h.peak.id : null; this.onTapPeak?.(h?.peak || null); this.request();
       }
     };

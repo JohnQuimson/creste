@@ -1,6 +1,5 @@
 // Disegno condiviso tra vista fotocamera e panorama: creste, orizzonte, etichette delle cime.
 import { BINS, MAX_RIDGES } from './horizon-core.js';
-import { fmtKm } from './geo.js';
 
 const BANDS = [3000, 10000, 30000, 80000, Infinity];
 
@@ -63,68 +62,90 @@ export function importance(p) {
   return (p.top ? 5000 : 0) + (p.ele || 0) - (p.dist / 1000) * 9;
 }
 
-// Etichette a righe sopra l'orizzonte, senza sovrapposizioni. Ritorna le aree toccabili.
+// Etichette diagonali: partono da una linea comune sopra le creste e salgono verso destra,
+// ognuna legata con un filo alla sua cima. Inclinate ne stanno molte di più senza
+// accavallarsi. Ritorna le aree toccabili (vedi hitAt).
+const TAG_A = (-52 * Math.PI) / 180;           // inclinazione dei cartellini
+const TAG_T = 24;                              // spessore del cartellino
+const SIN = Math.abs(Math.sin(TAG_A)), COS = Math.cos(TAG_A);
+const MIN_DX = Math.ceil((TAG_T + 3) / SIN);   // distanza minima fra due cime etichettate
+const F_NAME = '600 15px "Barlow Condensed", system-ui, sans-serif';
+const F_ELE = '500 11px "IBM Plex Mono", ui-monospace, monospace';
+
 export function drawLabels(ctx, peaks, project, opt) {
-  const { W, top = 70, rowH = 40, maxRows = 7, selectedId } = opt;
+  const { W, H = Infinity, top = 70, selectedId } = opt;
   const items = [];
   for (const p of peaks) {
     const s = project(p.az, p.el);
-    if (!s || s[0] < -20 || s[0] > W + 20) continue;
+    if (!s || s[0] < 6 || s[0] > W - 24 || s[1] < top + 30 || s[1] > H) continue;
     items.push({ p, x: s[0], y: s[1] });
   }
-  items.sort((a, b) => importance(b.p) - importance(a.p));
-  const rows = Array.from({ length: maxRows }, () => []);
+  // la cima selezionata ha sempre il posto, poi le più importanti
+  items.sort((a, b) => (b.p.id === selectedId) - (a.p.id === selectedId) || importance(b.p) - importance(a.p));
   const placed = [];
-  ctx.font = '600 16px "Barlow Condensed", system-ui, sans-serif';
-  for (const it of items) {
-    const name = it.p.name.length > 26 ? it.p.name.slice(0, 25) + '…' : it.p.name;
-    ctx.font = '600 16px "Barlow Condensed", system-ui, sans-serif';
-    const wName = ctx.measureText(name).width;
-    ctx.font = '400 11px "IBM Plex Mono", ui-monospace, monospace';
-    const wSub = ctx.measureText(subText(it.p)).width;
-    const w = Math.max(wName, wSub) + 16;
-    let lx = Math.min(Math.max(it.x - w / 2, 6), W - w - 6);
-    for (let r = 0; r < maxRows; r++) {
-      const ly = top + r * rowH;
-      if (ly + rowH > it.y - 8) break;
-      if (rows[r].some((o) => lx < o.x1 + 6 && lx + w > o.x0 - 6)) continue;
-      rows[r].push({ x0: lx, x1: lx + w });
-      placed.push({ ...it, name, lx, ly, w });
-      break;
-    }
+  for (const it of items) if (!placed.some((o) => Math.abs(o.x - it.x) < MIN_DX)) placed.push(it);
+  if (!placed.length) return { hits: [], hidden: items.length };
+
+  // linea di partenza comune poco sopra la cima più alta sullo schermo; i nomi si
+  // accorciano se lo spazio fino al bordo alto non basta
+  const by = Math.max(top + 70, Math.min(...placed.map((L) => L.y)) - 34);
+  const maxW = Math.max(96, (by - top) / SIN);
+  for (const L of placed) {
+    const ele = L.p.ele > 0 ? L.p.ele : L.p.h;
+    L.ele = `${Math.round(ele).toLocaleString('it-IT')} m`;
+    ctx.font = F_ELE; L.wEle = ctx.measureText(L.ele).width + 14;
+    ctx.font = F_NAME;
+    // vicino al bordo destro il cartellino si accorcia per restare nello schermo
+    const lim = Math.min(maxW, (W - 4 - L.x) / COS);
+    let name = L.p.name;
+    while (name.length > 4 && ctx.measureText(name).width + L.wEle + 18 > lim) name = name.slice(0, -2).trimEnd() + '…';
+    L.name = name; L.w = ctx.measureText(name).width + L.wEle + 18;
   }
-  // linee guida prima, poi i cartellini
+
+  // fili e segnavia sulla vetta, poi i cartellini sopra
   for (const L of placed) {
     const sel = L.p.id === selectedId;
-    ctx.strokeStyle = sel ? '#ff5a4a' : 'rgba(255,255,255,.75)';
-    ctx.lineWidth = sel ? 2 : 1;
-    ctx.beginPath();
-    ctx.moveTo(L.x, L.ly + 34); ctx.lineTo(L.x, L.y - 4);
-    ctx.stroke();
-    // segnavia bianco-rosso-bianco sulla vetta
+    ctx.strokeStyle = sel ? '#ff5a4a' : 'rgba(244,239,230,.55)';
+    ctx.lineWidth = sel ? 1.6 : 1;
+    ctx.beginPath(); ctx.moveTo(L.x, by); ctx.lineTo(L.x, L.y - 5); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.fillRect(L.x - 3, L.y - 4, 6, 8);
     ctx.fillStyle = '#d62a1e'; ctx.fillRect(L.x - 3, L.y - 1.5, 6, 3);
   }
   const hits = [];
+  ctx.textBaseline = 'middle';
   for (const L of placed) {
-    const sel = L.p.id === selectedId;
-    ctx.fillStyle = sel ? 'rgba(214,42,30,.92)' : 'rgba(14,15,16,.62)';
-    roundRect(ctx, L.lx, L.ly, L.w, 34, 3); ctx.fill();
-    if (L.p.top && !sel) { ctx.fillStyle = '#d62a1e'; ctx.fillRect(L.lx, L.ly, 3, 34); }
+    const sel = L.p.id === selectedId, top10 = L.p.top;
+    ctx.save();
+    ctx.translate(L.x, by); ctx.rotate(TAG_A);
+    ctx.fillStyle = sel ? 'rgba(214,42,30,.95)' : 'rgba(14,15,16,.8)';
+    roundRect(ctx, 0, -TAG_T / 2, L.w, TAG_T, 2); ctx.fill();
+    // quota in coda: carta per le cime normali, rosso CAI per le 10 grandi
+    const ex = L.w - L.wEle;
+    ctx.fillStyle = sel ? '#fff' : top10 ? '#d62a1e' : '#f4efe6';
+    roundRect(ctx, ex, -TAG_T / 2, L.wEle, TAG_T, 2); ctx.fill();
+    ctx.fillStyle = sel ? '#d62a1e' : top10 ? '#fff' : '#0e0f10';
+    ctx.font = F_ELE; ctx.fillText(L.ele, ex + 7, 1);
     ctx.fillStyle = '#f4efe6';
-    ctx.font = '600 16px "Barlow Condensed", system-ui, sans-serif';
-    ctx.fillText(L.name, L.lx + 8, L.ly + 16);
-    ctx.font = '400 11px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.fillStyle = sel ? '#fff' : 'rgba(244,239,230,.72)';
-    ctx.fillText(subText(L.p), L.lx + 8, L.ly + 29);
-    hits.push({ x0: L.lx, y0: L.ly, x1: L.lx + L.w, y1: L.y + 6, peak: L.p });
+    ctx.font = F_NAME; ctx.fillText(L.name, 9, 1);
+    ctx.restore();
+    const x = L.x, y = L.y, w = L.w;
+    hits.push({
+      peak: L.p,
+      inside(px, py) {
+        const dx = px - x, dy = py - by;
+        const u = dx * COS + dy * Math.sin(TAG_A), v = -dx * Math.sin(TAG_A) + dy * COS; // nel sistema del cartellino
+        if (u >= -6 && u <= w + 6 && Math.abs(v) <= TAG_T / 2 + 6) return true;
+        return Math.abs(dx) <= 12 && py >= by && py <= y + 10; // filo e vetta
+      },
+    });
   }
+  ctx.textBaseline = 'alphabetic';
   return { hits, hidden: items.length - placed.length };
 }
 
-function subText(p) {
-  const h = p.ele > 0 ? p.ele : p.h;
-  return `${Math.round(h).toLocaleString('it-IT')} m · ${fmtKm(p.dist)}`;
+// Trova l'area toccata: cartellini diagonali (inside) o rettangoli (x0..y1).
+export function hitAt(hits, x, y) {
+  return hits.find((h) => (h.inside ? h.inside(x, y) : x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1));
 }
 
 function roundRect(ctx, x, y, w, h, r) {

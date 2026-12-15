@@ -18,13 +18,17 @@
     <section id="view-ar" class="view" data-view="ar">
       <video id="video" playsinline muted autoplay></video>
       <canvas id="ar-canvas"></canvas>
-      <div class="heading" id="heading"><span id="heading-card">—</span><b id="heading-deg">—</b><small id="heading-pitch"></small></div>
       <div class="ar-tools">
- <button class="tool" id="btn-cam" title="Accendi o spegni la fotocamera">Camera on</button>
-        <button class="tool" id="btn-align" title="Allinea automaticamente sulla linea del cielo">Allinea</button>
-        <button class="tool ghost" id="btn-lines" title="Mostra o nascondi le creste disegnate">Linee on</button>
-        <button class="tool ghost" id="btn-calib" title="Calibrazione">Calibra</button>
+        <button class="icon-btn" id="btn-cam" aria-label="Fotocamera" title="Accendi o spegni la fotocamera">
+          <svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+        <button class="icon-btn" id="btn-align" aria-label="Allinea" title="Allinea sulla linea del cielo">
+          <svg viewBox="0 0 24 24"><path d="M2 16l5-6 4 4 4-7 7 9"/><path d="M12 2v3M12 19v3"/></svg></button>
+        <button class="icon-btn" id="btn-lines" aria-label="Creste" title="Mostra o nascondi le creste disegnate">
+          <svg viewBox="0 0 24 24"><path d="M2 14l5-5 4 3 4-5 7 7"/><path d="M2 19l6-3 5 2 4-2 5 2"/></svg></button>
+        <button class="icon-btn" id="btn-calib" aria-label="Calibra" title="Calibrazione">
+          <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
       </div>
+      <button class="zoom-btn" id="btn-zoom" title="Zoom (anche con due dita)">1×</button>
       <button class="tool sensors" id="btn-sensors" hidden>Attiva bussola e sensori</button>
       <p class="hint" id="ar-hint">Trascina per rifinire la sovrapposizione</p>
     </section>

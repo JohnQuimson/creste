@@ -54,12 +54,24 @@ const orientation = new Orientation();
 const ar = new ARView({
   video: $('#video'), canvas: $('#ar-canvas'), orientation, settings,
   onTapPeak: (p) => showPeak(p),
-  onHeading: (h, p) => {
-    $('#heading-card').textContent = cardinal(h);
-    $('#heading-deg').textContent = `${Math.round(h)}°`;
-    $('#heading-pitch').textContent = `${p >= 0 ? '+' : ''}${p.toFixed(0)}°`;
+  onZoom: (z) => {
+    const b = $('#btn-zoom');
+    const r = Math.round(z * 10) / 10;
+    b.textContent = `${r % 1 ? r.toFixed(1).replace('.', ',') : r}×`;
+    b.classList.toggle('on', z > 1.05);
   },
+  bottomInset: () => $('.tabs').offsetHeight,
 });
+ar.onDrag = () => hideHint(0);
+// zoom a scatti col pulsante: 1× → 2× → 4× → 1×
+$('#btn-zoom').onclick = () => ar.setZoom(ar.zoom < 1.9 ? 2 : ar.zoom < 3.9 ? 4 : 1);
+
+let hintT;
+function showHint(text) {
+  const h = $('#ar-hint'); h.textContent = text; h.classList.remove('gone');
+  hideHint(5000);
+}
+function hideHint(ms) { clearTimeout(hintT); hintT = setTimeout(() => $('#ar-hint').classList.add('gone'), ms); }
 const pano = new Panorama({ canvas: $('#pano-canvas'), settings, onTapPeak: (p) => showPeak(p) });
 
 function setView(v) {
@@ -195,11 +207,10 @@ async function applyCamera() {
     }
   } else stopCamera(v);
   v.hidden = !settings.camera;
-  $('#btn-cam').textContent = settings.camera ? 'Camera on' : 'Camera off';
-  $('#btn-cam').classList.toggle('ghost', !settings.camera);
+  $('#btn-cam').classList.toggle('off', !settings.camera);
   $('#btn-align').hidden = !settings.camera;
   $('#btn-lines').hidden = !settings.camera; // a camera spenta la sagoma è sempre disegnata
-  $('#ar-hint').textContent = settings.camera ? 'Trascina per rifinire la sovrapposizione' : 'Muovi il telefono: la sagoma segue la bussola';
+  showHint(settings.camera ? 'Trascina per rifinire · due dita per lo zoom' : 'Muovi il telefono: la sagoma segue la bussola');
   ar.request();
 }
 $('#btn-cam').onclick = async () => { settings.camera = !settings.camera; settings.save(); await applyCamera(); };
@@ -237,7 +248,7 @@ for (const [k, s, o, f] of sliders) $(s).addEventListener('input', (e) => {
   settings[k] = parseFloat(e.target.value); $(o).textContent = f(settings[k]); settings.save(); ar.request();
 });
 $('#s-ridges').onchange = (e) => { settings.ridges = e.target.checked; settings.save(); syncLinesBtn(); ar.request(); };
-function syncLinesBtn() { $('#btn-lines').classList.toggle('ghost', !settings.ridges); $('#btn-lines').textContent = settings.ridges ? 'Linee on' : 'Linee off'; }
+function syncLinesBtn() { $('#btn-lines').classList.toggle('off', !settings.ridges); }
 $('#btn-lines').onclick = () => { settings.ridges = !settings.ridges; settings.save(); syncLinesBtn(); ar.request(); };
 syncLinesBtn();
 $('#btn-calib').onclick = () => { syncCalib(); $('#calib').hidden = false; };
