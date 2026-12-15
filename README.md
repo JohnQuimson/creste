@@ -20,7 +20,10 @@ principio di PeakVisor: niente intelligenza artificiale sull'immagine, ma **geom
    Le montagne restano bloccate sulla loro direzione: col dito si corregge solo l'altezza
    dell'orizzonte (massimo 4°). **Ricentra** rilegge bussola e GPS da capo.
    Lo zoom ingrandisce solo il disegno delle montagne, non l'immagine della fotocamera.
-6. **Scheda vetta:** modello 3D dal terreno vero (WebGL2), testi e foto da Wikipedia, prominenza e
+6. **Sole:** la traiettoria del giorno è disegnata nel cielo. Gli orari si calcolano nel telefono (anche
+   senza rete) e tengono conto del profilo delle montagne: dicono quando il sole spunta e sparisce
+   davvero da dove sei. Si può scegliere un altro giorno e un'altra ora.
+7. **Scheda vetta:** modello 3D dal terreno vero (WebGL2), testi e foto da Wikipedia, prominenza e
    isolamento da Wikidata. Ciò che si apre una volta resta nel telefono.
 
 ## Struttura
@@ -33,6 +36,8 @@ js/vette.js                  elenco delle vette vicine e ricerca per nome
 js/scheda.js                 scheda di una vetta
 js/info.js                   testi, foto e dati da Wikipedia e Wikidata
 js/relief.js                 modello 3D della vetta (WebGL2)
+js/sun.js                    posizione del sole e orari (puro, testabile in Node)
+js/sole.js                   scheda del sole
 js/zone.js                   mappa con il cerchio fisso e zone scaricate
 js/geo.js                    geometria (distanze, azimut, tile, curvatura)
 js/dem.js                    tile del terreno: decodifica e campionamento multi-zoom

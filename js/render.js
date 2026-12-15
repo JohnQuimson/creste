@@ -66,6 +66,75 @@ export function roundPoly(ctx, pts, r) {
   ctx.closePath();
 }
 
+// Percorso del sole: la linea sottile sta sotto i nomi delle vette; i segni (ore, disco, targhette
+// dove spunta e dove sparisce) si disegnano dopo, sopra i nomi.
+const SUN = '#ffd23f', F_SUN = '500 12px "IBM Plex Mono", ui-monospace, monospace';
+const hhmm = (t) => new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+export function drawSunPath(ctx, sun, project) {
+  // tre tratti: già percorso, da percorrere, nascosto dalle montagne
+  const segs = { past: new Path2D(), next: new Path2D(), hid: new Path2D() };
+  let a = null;
+  for (let i = 0; i < sun.path.length; i += 3) {
+    const s = sun.path[i], b = s.up ? project(s.az, s.el) : null;
+    if (a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 200) {
+      const k = !s.lit ? 'hid' : s.t <= sun.now.t ? 'past' : 'next';
+      segs[k].moveTo(a[0], a[1]); segs[k].lineTo(b[0], b[1]);
+    }
+    a = b;
+  }
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(14,15,16,.28)'; ctx.lineWidth = 3.5; ctx.stroke(segs.next); ctx.stroke(segs.past);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = SUN; ctx.stroke(segs.next);
+  ctx.strokeStyle = 'rgba(255,210,63,.5)'; ctx.stroke(segs.past);
+  ctx.setLineDash([1, 5]); ctx.strokeStyle = 'rgba(255,210,63,.45)'; ctx.stroke(segs.hid); ctx.setLineDash([]);
+}
+
+// taken: aree già occupate dai nomi delle vette. Ritorna le aree toccabili del sole.
+export function drawSunMarks(ctx, sun, project, { W, H, top, taken }) {
+  ctx.lineCap = 'round';
+  const hits = [], ends = [[sun.appear, 'Spunta'], [sun.vanish, 'Sparisce']].filter(([e]) => e);
+  ctx.font = F_SUN; ctx.textBaseline = 'middle';
+  const disc = project(sun.now.az, sun.now.el);
+  // ore intere, finché c'è spazio fra una e l'altra
+  let last = null;
+  for (const s of sun.path) {
+    if (!s.lit || new Date(s.t).getMinutes()) continue;
+    const q = project(s.az, s.el); if (!q || q[0] < 4 || q[0] > W - 4 || q[1] < top || q[1] > H || taken.some((h) => h.inside?.(q[0], q[1]))) continue;
+    ctx.fillStyle = SUN; ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, 7); ctx.fill();
+    const busy = (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 52) || (disc && Math.hypot(q[0] - disc[0], q[1] - disc[1]) < 44) || ends.some(([e]) => Math.abs(e.t - s.t) < 12 * 60000);
+    if (busy || q[0] > W - 46 || [4, 26, 48].some((dx) => taken.some((h) => h.inside?.(q[0] + dx, q[1] + 13)))) continue;
+    last = q;
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(14,15,16,.6)'; ctx.lineJoin = 'round';
+    ctx.strokeText(hhmm(s.t), q[0] + 8, q[1] + 13); ctx.fillStyle = '#fff3c4'; ctx.fillText(hhmm(s.t), q[0] + 8, q[1] + 13);
+  }
+  // il sole: pieno se lo vedi, solo il contorno se è dietro le montagne
+  if (disc && sun.now.el > -0.27 && disc[0] > -30 && disc[0] < W + 30) {
+    const [x, y] = disc, cur = sun.path.findLast((s) => s.t <= sun.now.t);
+    ctx.beginPath(); ctx.arc(x, y, 11, 0, 7);
+    if (cur?.lit) {
+      const g = ctx.createRadialGradient(x, y, 9, x, y, 30); g.addColorStop(0, 'rgba(255,210,63,.55)'); g.addColorStop(1, 'rgba(255,210,63,0)');
+      ctx.save(); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 30, 0, 7); ctx.fill(); ctx.restore();
+      ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fillStyle = SUN; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    } else { ctx.strokeStyle = SUN; ctx.lineWidth = 2; ctx.setLineDash([3, 4]); ctx.stroke(); ctx.setLineDash([]); }
+    hits.push({ sun: true, x0: x - 24, x1: x + 24, y0: y - 24, y1: y + 24 });
+  }
+  // targhette sotto la cresta, dove non ci sono nomi di vette
+  for (const [e, word] of ends) {
+    const q = project(e.az, e.el); if (!q || q[0] < -20 || q[0] > W + 20 || q[1] < top || q[1] > H - 60) continue;
+    const t = hhmm(e.t), wt = '600 16px "Barlow Condensed", system-ui, sans-serif';
+    ctx.font = wt; const w1 = ctx.measureText(word).width; ctx.font = '500 14px "IBM Plex Mono", ui-monospace, monospace'; const w2 = ctx.measureText(t).width;
+    const w = w1 + w2 + 33, h = 32, x = Math.max(8, Math.min(W - 8 - w, q[0] - w / 2)), y = q[1] + 26;
+    ctx.strokeStyle = SUN; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(Math.max(x + 16, Math.min(x + w - 16, q[0])), y); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(q[0], q[1], 4, 0, 7); ctx.fill(); ctx.stroke();
+    roundPoly(ctx, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], h / 2); ctx.fillStyle = SUN; ctx.fill();
+    ctx.fillStyle = '#0e0f10'; ctx.fillText(t, x + w1 + 20, y + h / 2 + 1); ctx.font = wt; ctx.fillText(word, x + 13, y + h / 2 + 1);
+    hits.push({ sun: true, x0: x - 8, x1: x + w + 8, y0: y - 8, y1: y + h + 8 });
+  }
+  ctx.textBaseline = 'alphabetic';
+  return hits;
+}
+
 export function importance(p) {
   return (p.top ? 5000 : 0) + (p.ele || 0) - (p.dist / 1000) * 9;
 }

@@ -27,6 +27,8 @@ const FILES = [
   "js/render.js",
   "js/scheda.js",
   "js/sensors.js",
+  "js/sole.js",
+  "js/sun.js",
   "js/ui.js",
   "js/vette.js",
   "js/zone.js",

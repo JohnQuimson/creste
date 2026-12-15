@@ -9,9 +9,10 @@ import { $, toast, progress } from './ui.js';
 import { Vette } from './vette.js';
 import { Scheda } from './scheda.js';
 import { Zone } from './zone.js';
+import { Sole } from './sole.js';
 
 // ---------------- impostazioni ----------------
-const DEFAULTS = { camera: true, fov: 66, headingOffset: 0, pitchOffset: 0, declination: 3.2, ridges: true };
+const DEFAULTS = { camera: true, fov: 66, headingOffset: 0, pitchOffset: 0, declination: 3.2, ridges: true, sun: true };
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('creste-settings') || '{}'));
 // da quando le montagne non si trascinano più di lato, le vecchie correzioni non valgono
 if ((settings.sensorsV || 0) < 3) Object.assign(settings, { headingOffset: 0, pitchOffset: 0, declination: 3.2, sensorsV: 3 });
@@ -35,6 +36,7 @@ function renderStatus() {
   const el = $('#status'), o = observer(), online = navigator.onLine;
   let cls = '', text = '';
   if (!o) text = 'Cerco la tua posizione…';
+  else if (sole.otherDay) { cls = 'warn'; text = `Sole del ${sole.otherDay}. Torna a oggi`; }
   else if (state.manual) { cls = 'warn'; text = 'Guardi da un punto scelto sulla mappa. Torna alla tua posizione'; }
   else {
     const cov = coverageAt(o.lat, o.lon);
@@ -46,6 +48,7 @@ function renderStatus() {
   el.className = `status glass ${cls}`; el.textContent = text;
 }
 $('#status').onclick = () => {
+  if (sole.otherDay) { sole.now(); renderStatus(); return; }
   if (state.manual) { state.manual = null; renderStatus(); if (state.gps) compute(state.gps); else toast('Aspetto il GPS…'); return; }
   const o = observer(); if (!o) return;
   setView('map'); zone.show(o.lat, o.lon);
@@ -56,6 +59,7 @@ const orientation = new Orientation();
 const ar = new ARView({
   video: $('#video'), canvas: $('#ar-canvas'), orientation, settings,
   onTapPeak: (p) => scheda.open(p),
+  onTapSun: () => sole.open(),
   onZoom: (z) => {
     const b = $('#btn-zoom');
     b.textContent = `${(Math.round(z * 10) / 10).toLocaleString('it-IT')}×`; b.classList.toggle('on', z > 1.05);
@@ -69,6 +73,7 @@ const vette = new Vette({ observer, peaks: () => state.peaks, visible: () => sta
 const allPeaks = async () => { if (!vette.all.length) await vette.load(); return vette.all; };
 const scheda = new Scheda({
   place: (p) => vette.place(p), all: () => vette.all, load: allPeaks, visible: () => state.visible, ready: () => !!state.result,
+  sunOver: (p) => sole.over(state.result?.peaks.find((x) => x.id === p.id)),
   ground: () => state.result?.observer.ground ?? null,
   onFind: (p) => findInAR(p),
   onMap: (p) => { setView('map'); zone.show(p.lat, p.lon, 6000); },
@@ -81,7 +86,9 @@ const zone = new Zone({
   onObserve: (pt) => { state.manual = pt; clearTarget(); renderStatus(); compute(pt); openAR(); },
 });
 
-const closeSheets = () => document.querySelectorAll('.sheet').forEach((s) => { s.hidden = true; });
+const sole = new Sole({ observer: () => state.manual || state.result?.observer || state.gps, horizon: () => state.result?.horizon, peaks: () => state.result?.peaks || [], settings, onChange: (m) => ar.setSun(m), onStatus: renderStatus });
+
+const closeSheets = () => { document.querySelectorAll('.sheet').forEach((s) => { s.hidden = true; }); sole.closed(); };
 function setView(v) {
   state.view = v;
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('on', s.dataset.view === v));
@@ -97,7 +104,7 @@ function setView(v) {
 }
 const openAR = () => (state.started ? setView('ar') : startAR());
 document.querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => (b.dataset.tab === 'ar' ? openAR() : setView(b.dataset.tab)); });
-document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => { b.parentElement.hidden = true; }; });
+document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => { b.parentElement.hidden = true; if (b.parentElement.id === 'sun-sheet') sole.closed(); }; });
 
 // frecce dell'elenco: girano con il telefono e puntano alla vetta vera
 orientation.listeners.add(() => {
@@ -161,7 +168,7 @@ worker.onmessage = (e) => {
   if (m.type === 'error') toast(m.message, 4200);
   if (m.type === 'result') {
     state.result = m; state.visible = new Set(m.peaks.map((p) => p.id));
-    ar.setData(m, m.peaks); placeTarget(); renderStatus();
+    ar.setData(m, m.peaks); placeTarget(); renderStatus(); sole.refresh();
     if (state.view === 'peaks') vette.render();
     if (!m.peaks.length) toast('Da qui non si vede nessuna vetta');
   }

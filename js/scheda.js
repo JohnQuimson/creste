@@ -56,6 +56,7 @@ export class Scheda {
     if (info?.range) add('Gruppo montuoso', info.range, false);
     const h = this.higher(p);
     if (h) add('Prima cima più alta', `${h.p.name}, a ${fmtKm(h.d)}`, false);
+    add('Il sole ci passa sopra', this.ctx.sunOver(p));
     add('Coordinate', `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`);
     $('#peak-facts').innerHTML = rows.join('');
   }

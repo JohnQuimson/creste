@@ -40,6 +40,8 @@
 
       <div class="ar-bottom">
         <button class="flat glass" id="btn-zoom" aria-label="Ingrandisci le montagne">1×</button>
+        <button class="flat glass" id="btn-sun" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M6 15a6 6 0 0 1 12 0"/><path class="dn" d="M12 2v5M9.500 4.700 12 7.200l2.500-2.500"/><path class="up" d="M12 7V2M9.500 4.500 12 2l2.500 2.500"/></svg><span id="btn-sun-t"></span></button>
         <button class="flat glass" id="btn-recenter">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="5"/></svg>Ricentra</button>
       </div>
@@ -125,6 +127,26 @@
     <p class="note" id="install-note" hidden>Stai usando Safari: le zone scaricate qui non compaiono nell'app sulla schermata Home. <button class="link" id="btn-install-help">Come installarla</button></p>
     <ul class="packs" id="packs"></ul>
     <p class="credit">Terreno: Terrain Tiles, AWS Open Data e Mapzen. Vette: © OpenStreetMap contributors, ODbL. Mappa: OpenTopoMap, CC-BY-SA.</p>
+  </aside>
+
+  <aside class="sheet glass" id="sun-sheet" hidden>
+    <button class="close" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+    <div><h2 id="sun-big"></h2><p class="sun-sub" id="sun-sub"></p></div>
+    <div class="sun-day">
+      <button class="round" id="sun-prev" aria-label="Giorno prima"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <input type="date" id="sun-date" aria-label="Giorno">
+      <button class="round" id="sun-next" aria-label="Giorno dopo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
+    <div class="sun-scrub">
+      <p><b id="sun-at"></b><button class="link" id="sun-now">Torna ad adesso</button></p>
+      <input type="range" id="sun-time" step="1" aria-label="Ora del giorno">
+      <p class="note" id="sun-pos"></p>
+    </div>
+    <dl class="facts" id="sun-facts"></dl>
+    <h2 id="sun-over-h">Passa sopra queste vette</h2>
+    <dl class="facts" id="sun-over"></dl>
+    <label class="check"><input type="checkbox" id="sun-show"> Mostra il percorso in Inquadra</label>
+    <p class="credit">Gli orari tengono conto delle montagne, non di palazzi, alberi e nuvole. Possono sbagliare di qualche minuto.</p>
   </aside>
 
   <aside class="sheet glass" id="calib" hidden>

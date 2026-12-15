@@ -2,7 +2,7 @@
 import { DEG, dirVec, vecToAzEl, angDiff } from './geo.js';
 import { BINS } from './horizon-core.js';
 import { dot } from './sensors.js';
-import { drawRidges, drawLabels, importance, hitAt, roundPoly } from './render.js';
+import { drawRidges, drawLabels, drawSunPath, drawSunMarks, importance, hitAt, roundPoly } from './render.js';
 
 export const MAX_ZOOM = 8;
 export const MAX_PITCH_FIX = 4; // gradi: quanto si può alzare o abbassare a mano il disegno
@@ -10,8 +10,9 @@ const clampPitch = (v) => Math.max(-MAX_PITCH_FIX, Math.min(MAX_PITCH_FIX, v));
 const CARD8 = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 
 export class ARView {
-  constructor({ video, canvas, orientation, settings, onTapPeak, onZoom, onFrame, insets }) {
-    Object.assign(this, { video, canvas, orientation, settings, onTapPeak, onZoom, onFrame, insets });
+  constructor({ video, canvas, orientation, settings, onTapPeak, onTapSun, onZoom, onFrame, insets }) {
+    this.sun = null; // giornata del sole da disegnare (vedi sole.js)
+    Object.assign(this, { video, canvas, orientation, settings, onTapPeak, onTapSun, onZoom, onFrame, insets });
     this.target = null; // vetta cercata: { ...cima, az, el, dist, visible }
     this.zoom = 1;
     this.ctx = canvas.getContext('2d');
@@ -32,6 +33,7 @@ export class ARView {
     this.onZoom?.(this.zoom);
     this.request();
   }
+  setSun(s) { this.sun = s; this.request(); }
   setTarget(t) { this.target = t; this.selectedId = t?.id ?? null; this.request(); }
 
   request() { if (this.active && !this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.draw(); }); }
@@ -90,14 +92,16 @@ export class ARView {
         horizon: 'rgba(255,214,140,.95)', horizonWidth: 2.2,
       });
     }
+    if (this.sun) drawSunPath(ctx, this.sun, project);
     const t = this.target;
     const shown = t && !this.peaks.some((p) => p.id === t.id) ? [...this.peaks, t] : this.peaks;
     const { hits } = drawLabels(ctx, shown, project, { W, H: ribbonY - 10, top: ins.top, selectedId: this.selectedId });
+    const sunHits = this.sun ? drawSunMarks(ctx, this.sun, project, { W, H: ribbonY - 10, top: ins.top, taken: hits }) : [];
     if (t) {
       const q = project(t.az, t.el);
       this.onFrame?.({ turn: angDiff(t.az, heading), tilt: t.el - pitch, inView: !!q && q[0] > 10 && q[0] < W - 10 && q[1] > ins.top + 30 && q[1] < ribbonY - 10 });
     }
-    this.hits = hits.concat(this.drawPointers(ctx, project, heading, W, H, ribbonY));
+    this.hits = sunHits.concat(hits, this.drawPointers(ctx, project, heading, W, H, ribbonY, sunHits));
     this.drawCompass(ctx, cam, heading, pitch, W, ribbonY);
   }
 
@@ -130,7 +134,7 @@ export class ARView {
   }
 
   // Cartelli ai bordi: la cima importante più vicina fuori inquadratura, una per lato
-  drawPointers(ctx, project, heading, W, H, ribbonY) {
+  drawPointers(ctx, project, heading, W, H, ribbonY, taken) {
     if (this.target) return []; // si sta già seguendo una vetta
     const main = [...this.peaks].sort((a, b) => importance(b) - importance(a)).slice(0, 8);
     const near = { l: null, r: null };
@@ -149,6 +153,7 @@ export class ARView {
       let label = it.p.name;
       while (label.length > 5 && ctx.measureText(label).width + tip + 22 > maxW) label = label.slice(0, -2).trimEnd() + '…';
       const w = ctx.measureText(label).width + tip + 22, x = k === 'l' ? 12 : W - 12 - w;
+      if (taken.some((r) => r.x0 < x + w && r.x1 > x && r.y0 < y + h && r.y1 > y)) continue; // lì c'è già il sole
       roundPoly(ctx, k === 'l' ? [[x, y + h / 2], [x + tip, y], [x + w, y], [x + w, y + h], [x + tip, y + h]]
         : [[x + w, y + h / 2], [x + w - tip, y], [x, y], [x, y + h], [x + w - tip, y + h]], [2, 5, 10, 10, 5]);
       ctx.fillStyle = '#f4efe6'; ctx.fill();
@@ -255,7 +260,7 @@ export class ARView {
       if (!moved) {
         const r = c.getBoundingClientRect();
         const h = hitAt(this.hits, e.clientX - r.left, e.clientY - r.top);
-        if (h) this.onTapPeak?.(h.peak);
+        if (h?.sun) this.onTapSun?.(); else if (h) this.onTapPeak?.(h.peak);
       } else if (!pinch0) this.settings.save?.();
       last = null; pinch0 = null;
     };
