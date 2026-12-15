@@ -4,6 +4,9 @@ import { $, esc, num, toast, progress } from './ui.js';
 import { haversine, fmtKm, DEG } from './geo.js';
 import { listPacks, zonePlan, planFor, estimateMB, downloadPack, removePack, verifyPack, markPack, zoneContaining, packRadius, MAX_RADIUS } from './packs.js';
 import { prefetchInfo } from './info.js';
+import { prefetch3D } from './relief.js';
+
+const MODELS = 3, MODEL_MB = 7; // modelli 3D salvati con la zona: le vette più alte
 
 const START = 12000; // raggio proposto all'apertura
 const mpp0 = (lat) => (40075016.7 * Math.cos(lat * DEG)) / 256; // metri per pixel a zoom 0
@@ -84,7 +87,7 @@ export class Zone {
     }
     main.textContent = `${fmtKm(c.radius)} attorno a questo punto`;
     if (big) sub.textContent = 'Area troppo grande: avvicina la mappa per scaricarla.';
-    else if (full) sub.textContent = `${this.peaks ? `${num(this.inside(c).length)} vette, c` : 'C'}irca ${estimateMB(zonePlan(c.lat, c.lon, c.radius))} MB`;
+    else if (full) sub.textContent = `${this.peaks ? `${num(this.inside(c).length)} vette, c` : 'C'}irca ${estimateMB(zonePlan(c.lat, c.lon, c.radius)) + MODEL_MB * Math.min(MODELS, this.peaks ? this.inside(c).length : 0)} MB`;
   }
 
   me() {
@@ -110,7 +113,7 @@ export class Zone {
     const area = plan.radius ? this.L.circle([plan.lat, plan.lon], { radius: plan.radius, color: '#d62a1e', weight: 3, dashArray: '6 6', fill: false, interactive: false }).addTo(this.map) : null;
     try {
       const { pack, check } = await downloadPack(plan, { signal: this.busy.signal, onProgress: ({ p, label }) => { progress(p); $('#zone-sub').textContent = label; } });
-      if (check.ok) { toast(`${pack.name} è pronta: funziona senza rete`, 4000); if (plan.best) prefetchInfo(plan.best); }
+      if (check.ok) { toast(`${pack.name} è pronta: funziona senza rete`, 4000); if (plan.best) { prefetchInfo(plan.best); const top = plan.best.slice(0, MODELS); prefetch3D(top).then((ok) => ok && toast(`Salvati anche i modelli 3D: ${top.map((p) => p.name).join(', ')}`, 4000)); } }
       else toast(`Mancano ${check.missing} pezzi di terreno. Apri “Zone scaricate” e premi Completa.`, 6000);
     } catch (e) {
       toast(e.name === 'AbortError' ? 'Download annullato' : `Download non riuscito: ${e.message}`, 4500);

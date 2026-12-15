@@ -1,7 +1,7 @@
 // Scheda di una vetta: plastico 3D, foto, descrizione, dati e curiosità.
 import { $, esc, cardinal, num, metres } from './ui.js';
 import { haversine, fmtKm } from './geo.js';
-import { Relief, loadGrid } from './relief.js';
+import { Relief, loadGrid, loadPhoto, trim } from './relief.js';
 import { fetchInfo, photoURL } from './info.js';
 
 export class Scheda {
@@ -41,6 +41,7 @@ export class Scheda {
     $('#peak-from').textContent = p.dist == null ? '' : `A ${fmtKm(p.dist)} da te, verso ${cardinal(p.az)}.${!this.ctx.ready() ? '' : seen ? ' Da dove sei si vede.' : ' Da dove sei è coperta da altre montagne.'}`;
     $('#peak-curious').innerHTML = ''; $('#peak-credit').innerHTML = '';
     $('#peak-photos').innerHTML = ''; $('#peak-photos').hidden = true;
+    $('#relief-credit').textContent = '';
     this.info = null; this.facts(p);
     this.ctx.load().then(() => { if (!signal.aborted) this.facts(p); });
     this.showRelief(p, signal);
@@ -82,13 +83,19 @@ export class Scheda {
         top.style.transform = `translate(${summit[0]}px, ${summit[1]}px)`; north.style.transform = `translate(${n[0]}px, ${n[1]}px)`;
       });
       this.relief.onTap = () => this.setFull(true);
+      this.relief.onLost = () => this.p && this.showRelief(this.p, this.abort.signal);
       if (!this.relief.gl) throw new Error('WebGL2 assente');
-      const grid = await loadGrid(p.lat, p.lon, 3500, signal);
+      const grid = await loadGrid(p.lat, p.lon, signal);
       if (signal.aborted) return;
       if (!grid) { msg.textContent = 'Il modello 3D di questa vetta non è nel telefono. Serve la rete la prima volta.'; return; }
       msg.textContent = '';
       this.relief.show(grid, p.az != null ? (p.az + 180) % 360 : 180); // dal versante che vedi tu
       top.hidden = north.hidden = $('#relief-open').hidden = false;
+      $('#relief-credit').textContent = grid.g.fine ? 'Terreno: © Mapterhorn, Regione Piemonte, Regione Valle d’Aosta (CC BY 4.0) e altri.' : 'Terreno semplificato: Terrain Tiles (Mapzen, AWS).';
+      const photo = await loadPhoto(grid, signal); // la foto arriva dopo e compare sfumando
+      if (signal.aborted) return;
+      if (photo) { this.relief.setPhoto(photo); $('#relief-credit').textContent += ` Immagini: ${photo.credit}.`; }
+      trim();
     } catch (e) { if (!signal.aborted) { console.warn(e); msg.textContent = 'Questo dispositivo non riesce a mostrare il modello 3D.'; } }
   }
 
