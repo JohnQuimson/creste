@@ -8,13 +8,24 @@ export class Scheda {
   // ctx: { place(p), all(), load(), visible(), ready(), ground(), onFind(p), onMap(p), onOpen(), onClose() }
   constructor(ctx) {
     this.ctx = ctx; this.urls = [];
-    $('#peak-close').onclick = () => this.close();
+    $('#peak-close').onclick = () => (this.full ? this.setFull(false) : this.close());
+    $('#relief-open').onclick = () => this.setFull(true);
     $('#peak-find').onclick = () => { const p = this.p; this.close(); ctx.onFind(p); };
     $('#peak-map').onclick = () => { const p = this.p; this.close(); ctx.onMap(p); };
-    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#peak').hidden) this.close(); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#peak').hidden) $('#peak-close').click(); });
+  }
+
+  // nella pagina il plastico gira da solo e la pagina scorre; a schermo intero lo muovi tu
+  setFull(on) {
+    if (on && !this.relief?.n) return;
+    this.full = on;
+    $('#peak').classList.toggle('full', on); $('#relief').classList.toggle('full', on);
+    $('#peak-close').setAttribute('aria-label', on ? 'Torna alla scheda' : 'Chiudi la scheda');
+    this.relief?.setFree(on);
   }
 
   reset() {
+    this.setFull(false);
     this.abort?.abort(); this.relief?.clear();
     this.urls.forEach((u) => URL.revokeObjectURL(u)); this.urls = [];
   }
@@ -62,19 +73,21 @@ export class Scheda {
 
   async showRelief(p, signal) {
     const msg = $('#relief-msg'), top = $('#relief-top'), north = $('#relief-n');
-    top.hidden = north.hidden = true;
+    top.hidden = north.hidden = $('#relief-open').hidden = true;
     msg.textContent = 'Costruisco il modello 3D…';
     try {
-      this.relief ||= new Relief($('#relief-canvas'), ({ summit, north: n }) => {
+      this.relief ||= new Relief($('#relief-canvas'), ({ summit, north: n, front }) => {
+        north.style.opacity = front ? 1 : 0; // dietro la montagna non si vede
         top.style.transform = `translate(${summit[0]}px, ${summit[1]}px)`; north.style.transform = `translate(${n[0]}px, ${n[1]}px)`;
       });
+      this.relief.onTap = () => this.setFull(true);
       if (!this.relief.gl) throw new Error('WebGL2 assente');
       const grid = await loadGrid(p.lat, p.lon, 3500, signal);
       if (signal.aborted) return;
       if (!grid) { msg.textContent = 'Il modello 3D di questa vetta non è nel telefono. Serve la rete la prima volta.'; return; }
       msg.textContent = '';
       this.relief.show(grid, p.az != null ? (p.az + 180) % 360 : 180); // dal versante che vedi tu
-      top.hidden = north.hidden = false;
+      top.hidden = north.hidden = $('#relief-open').hidden = false;
     } catch (e) { if (!signal.aborted) { console.warn(e); msg.textContent = 'Questo dispositivo non riesce a mostrare il modello 3D.'; } }
   }
 

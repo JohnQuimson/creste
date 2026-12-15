@@ -42,9 +42,16 @@ export class Zone {
   resize() { const c = this.current(); this.lens(); this.map.invalidateSize({ animate: false, pan: false }); this.goTo(c.lat, c.lon, c.radius); }
 
   lens() {
-    const w = $('#map-wrap'), f = $('#search-form'), top = f.offsetTop + f.offsetHeight + 8;
-    this.px = Math.max(120, Math.min(w.clientWidth - 32, w.clientHeight - 2 * top));
-    $('#lens').style.width = $('#lens').style.height = `${this.px}px`;
+    // il cerchio sta nello spazio libero fra ricerca e pannello (misurato con il pulsante)
+    const w = $('#map-wrap'), q = $('#search-q'), btn = $('#btn-zone'), was = btn.hidden, H = w.clientHeight;
+    btn.hidden = false;
+    const top = $('#search-form').offsetTop + q.offsetHeight + 14, bottom = $('#zone').offsetTop - 20, cy = (top + bottom) / 2;
+    btn.hidden = was;
+    this.px = Math.max(120, Math.min(w.clientWidth - 32, bottom - top));
+    Object.assign($('#lens').style, { width: `${this.px}px`, height: `${this.px}px`, top: `${cy}px` });
+    // la mappa sporge in alto quanto basta perché il suo centro cada al centro del cerchio
+    $('#map').style.top = `${Math.min(0, 2 * cy - H)}px`;
+    w.style.setProperty('--zone-h', `${H - bottom - 16}px`);
   }
   current() {
     const c = this.map.getCenter();
@@ -69,10 +76,10 @@ export class Zone {
     const c = this.current(), done = zoneContaining(c.lat, c.lon, c.radius), big = c.radius > MAX_RADIUS;
     const btn = $('#btn-zone'), main = $('#zone-main'), sub = $('#zone-sub');
     $('#lens').classList.toggle('done', !!done);
-    btn.textContent = 'Scarica vette'; btn.style.visibility = done || big ? 'hidden' : '';
+    btn.textContent = 'Scarica vette'; btn.hidden = !!done || big;
     if (done) {
       main.textContent = done.ok === false ? `${done.name} è incompleta` : 'Già scaricata';
-      sub.textContent = done.ok === false ? 'Apri “Zone scaricate” per completarla.' : `${done.name}: qui funziona tutto senza rete.`;
+      sub.textContent = done.ok === false ? 'Apri “Zone scaricate” per completarla.' : `${done.name}, pronta senza rete`;
       return;
     }
     main.textContent = `${fmtKm(c.radius)} attorno a questo punto`;
@@ -98,7 +105,7 @@ export class Zone {
     if (!navigator.onLine) { toast('Serve la rete per scaricare le vette'); return; }
     this.busy = new AbortController();
     $('#packs-sheet').hidden = true;
-    const btn = $('#btn-zone'); btn.style.visibility = ''; btn.textContent = 'Annulla';
+    const btn = $('#btn-zone'); btn.hidden = false; btn.textContent = 'Annulla';
     $('#zone-main').textContent = `Scarico ${plan.name}`;
     const area = plan.radius ? this.L.circle([plan.lat, plan.lon], { radius: plan.radius, color: '#d62a1e', weight: 3, dashArray: '6 6', fill: false, interactive: false }).addTo(this.map) : null;
     try {

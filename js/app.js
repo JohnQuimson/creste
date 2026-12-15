@@ -43,7 +43,7 @@ function renderStatus() {
     else if (online) text = 'Scarica questa zona per usarla senza rete';
     else { cls = cov ? 'warn' : 'bad'; text = cov ? 'Senza rete: qui il terreno vicino è poco dettagliato' : 'Senza rete e zona non scaricata'; }
   }
-  el.className = `status ${cls}`; el.textContent = text;
+  el.className = `status glass ${cls}`; el.textContent = text;
 }
 $('#status').onclick = () => {
   if (state.manual) { state.manual = null; renderStatus(); if (state.gps) compute(state.gps); else toast('Aspetto il GPS…'); return; }
@@ -61,7 +61,7 @@ const ar = new ARView({
     b.textContent = `${(Math.round(z * 10) / 10).toLocaleString('it-IT')}×`; b.classList.toggle('on', z > 1.05);
   },
   onFrame: (f) => renderGuide(f),
-  insets: () => ({ top: $('#ar-top').offsetHeight + 8, bottom: $('.tabs').offsetHeight }),
+  insets: () => ({ top: $('#ar-top').offsetHeight + 8, bottom: innerHeight - $('#tabs').offsetTop + 2 }),
 });
 $('#btn-zoom').onclick = () => ar.setZoom(ar.zoom < 1.9 ? 2 : ar.zoom < 3.9 ? 4 : 1);
 
@@ -86,6 +86,7 @@ function setView(v) {
   state.view = v;
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('on', s.dataset.view === v));
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === v));
+  $('#tabs').style.setProperty('--i', ['ar', 'peaks', 'map'].indexOf(v));
   closeSheets();
   ar.setActive(v === 'ar');
   const vid = $('#video');
@@ -302,6 +303,10 @@ function maybeShowInstall() {
 }
 addEventListener('online', () => { renderStatus(); state.computedAt = null; maybeRecompute(); });
 addEventListener('offline', renderStatus);
+
+// La pagina non si ingrandisce mai: il doppio tocco lo blocca il CSS (touch-action), qui il
+// pizzico di Safari, che ignora user-scalable=no. Mappa, montagne e 3D hanno il loro zoom.
+for (const t of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(t, (e) => { if (!e.target.closest?.('#map')) e.preventDefault(); }, { passive: false });
 
 // ---------------- bootstrap ----------------
 (async () => {

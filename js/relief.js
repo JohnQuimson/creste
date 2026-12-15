@@ -4,6 +4,9 @@ import { DEM_CACHE, demUrl, decodePngBlob } from './dem.js';
 import { lon2px, lat2px, bboxAround, tilesForBBox, DEG } from './geo.js';
 
 const N = 220; // punti per lato
+const DIST = 4.9, MIN_D = 1.1, MAX_D = 6.5; // distanza dell'occhio: a DIST il blocco ci sta intero da ogni lato
+const FULL_D = 3.8; // a schermo intero si parte un po' più vicini
+const SPIN = 11; // gradi al secondo quando gira da solo: un giro in circa mezzo minuto
 
 async function tile(z, x, y, signal) {
   const url = demUrl(z, x, y), c = await caches.open(DEM_CACHE);
@@ -84,7 +87,8 @@ const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c
 export class Relief {
   // onDraw({summit, north}): posizioni in pixel, per le scritte sopra il disegno
   constructor(canvas, onDraw) {
-    this.c = canvas; this.onDraw = onDraw; this.yaw = 180; this.pitch = 24; this.dist = 3.1; this.n = 0;
+    this.c = canvas; this.onDraw = onDraw; this.yaw = 180; this.pitch = 22; this.dist = DIST; this.n = 0;
+    this.free = false; this.inView = true; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const gl = (this.gl = canvas.getContext('webgl2', { antialias: true, alpha: true }));
     if (!gl) return;
     const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
@@ -96,6 +100,8 @@ export class Relief {
     gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
     this._bind();
     new ResizeObserver(() => this.request()).observe(canvas);
+    // fuori dallo schermo si ferma, per non consumare batteria
+    new IntersectionObserver(([e]) => { this.inView = e.isIntersecting; this.request(); }).observe(canvas);
   }
   clear() { this.n = 0; if (this.gl) this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT); }
 
@@ -107,10 +113,25 @@ export class Relief {
     // vetta: il punto più alto del modello entro ~250 m dalle coordinate
     const c = (N - 1) / 2, r = Math.ceil(250 / ((2 * grid.half) / (N - 1))); let best = -Infinity;
     for (let j = Math.floor(c - r); j <= c + r; j++) for (let i = Math.floor(c - r); i <= c + r; i++) { const h = grid.g[j * N + i]; if (h > best) { best = h; this.top = [(i / (N - 1)) * 2 - 1, m.Y(h), (j / (N - 1)) * 2 - 1]; } }
-    this.mid = this.top[1] * 0.3; this.yaw = from; this.pitch = 22; this.dist = 4;
+    this.mid = this.top[1] * 0.3; this.yaw = from; this.pitch = 22; this.dist = DIST; this.last = 0;
     this.request();
   }
-  request() { if (this.n && !this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.draw(); }); }
+  // free: lo muove l'utente. Altrimenti gira piano da solo.
+  setFree(on) { this.free = on; this.ease = this.n > 0; this.last = 0; this.request(); }
+  request() { if (this.n && !this._raf) this._raf = requestAnimationFrame((t) => { this._raf = 0; this.step(t); this.draw(); }); }
+  step(t) {
+    const dt = this.last ? Math.min(0.1, (t - this.last) / 1000) : 0; this.last = t;
+    if (!this.inView) { this.last = 0; return; }
+    const spin = !this.free && !this.still, goal = this.free ? FULL_D : DIST;
+    if (spin) this.yaw = (this.yaw + SPIN * dt) % 360;
+    // passando da pagina a schermo intero e viceversa l'inquadratura cambia con dolcezza
+    if (this.ease) {
+      const k = this.still ? 1 : 1 - Math.exp(-5 * dt);
+      this.pitch += (22 - this.pitch) * k; this.dist += (goal - this.dist) * k;
+      this.ease = Math.abs(22 - this.pitch) > 0.05 || Math.abs(goal - this.dist) > 0.01;
+    }
+    if (spin || this.ease) this.request(); else this.last = 0;
+  }
   draw() {
     const gl = this.gl, c = this.c, dpr = Math.min(devicePixelRatio || 1, 2), w = c.clientWidth, h = c.clientHeight;
     if (!w || !this.n) return;
@@ -128,17 +149,18 @@ export class Relief {
     const M = mul(P, V);
     gl.uniformMatrix4fv(this.um, false, M); gl.drawElements(gl.TRIANGLES, this.n, gl.UNSIGNED_SHORT, 0);
     const px = ([x, y, z]) => { const q = M[3] * x + M[7] * y + M[11] * z + M[15]; return [((M[0] * x + M[4] * y + M[8] * z + M[12]) / q + 1) * 0.5 * w, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / q) * 0.5 * h]; };
-    this.onDraw?.({ summit: px(this.top), north: px([0, -0.1, -1.12]) });
+    this.onDraw?.({ summit: px(this.top), north: px([0, -0.1, -1.12]), front: back[2] < -0.1 });
   }
   _bind() {
     const c = this.c, pts = new Map(); let pinch = 0;
-    c.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); c.setPointerCapture(e.pointerId); pinch = 0; });
+    c.addEventListener('click', () => { if (!this.free) this.onTap?.(); });
+    c.addEventListener('pointerdown', (e) => { if (!this.free) return; this.ease = false; pts.set(e.pointerId, [e.clientX, e.clientY]); c.setPointerCapture(e.pointerId); pinch = 0; });
     c.addEventListener('pointermove', (e) => {
       const o = pts.get(e.pointerId); if (!o) return;
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 2) {
         const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (pinch) this.dist = Math.min(5, Math.max(1.1, (this.dist * pinch) / d));
+        if (pinch) this.dist = Math.min(MAX_D, Math.max(MIN_D, (this.dist * pinch) / d));
         pinch = d;
       } else {
         this.yaw = (this.yaw + (e.clientX - o[0]) * 0.45 + 360) % 360;
@@ -148,6 +170,6 @@ export class Relief {
     });
     const up = (e) => { pts.delete(e.pointerId); pinch = 0; };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); this.dist = Math.min(5, Math.max(1.1, this.dist * (1 + e.deltaY * 0.004))); this.request(); }, { passive: false });
+    c.addEventListener('wheel', (e) => { if (!this.free) return; e.preventDefault(); this.dist = Math.min(MAX_D, Math.max(MIN_D, this.dist * (1 + e.deltaY * 0.0015))); this.request(); }, { passive: false });
   }
 }

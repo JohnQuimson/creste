@@ -58,6 +58,14 @@ export function drawRidges(ctx, hz, project, az0, az1, style) {
   ctx.stroke(horizonPath);
 }
 
+// Poligono con gli angoli arrotondati
+export function roundPoly(ctx, pts, r) {
+  const n = pts.length, [a, b] = [pts[n - 1], pts[0]];
+  ctx.beginPath(); ctx.moveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+  for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; ctx.arcTo(p[0], p[1], q[0], q[1], Array.isArray(r) ? r[i] : r); }
+  ctx.closePath();
+}
+
 export function importance(p) {
   return (p.top ? 5000 : 0) + (p.ele || 0) - (p.dist / 1000) * 9;
 }
@@ -113,7 +121,10 @@ export function drawLabels(ctx, peaks, project, opt) {
     if (tags.includes(L)) {
       ctx.strokeStyle = sel ? '#ff5a4a' : 'rgba(244,239,230,.6)';
       ctx.lineWidth = sel ? 2 : 1;
-      ctx.beginPath(); ctx.moveTo(L.x, by); ctx.lineTo(L.x, L.y - 5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(L.x, by); ctx.lineTo(L.x, L.y - 5);
+      const [c, w] = [ctx.strokeStyle, ctx.lineWidth]; // bordo scuro: il filo si legge anche sul cielo chiaro
+      ctx.strokeStyle = 'rgba(14,15,16,.4)'; ctx.lineWidth = w + 2; ctx.stroke();
+      ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke();
     }
     ctx.fillStyle = '#fff'; ctx.fillRect(L.x - 3, L.y - 4, 6, 8);
     ctx.fillStyle = '#d62a1e'; ctx.fillRect(L.x - 3, L.y - 1.5, 6, 3);
@@ -126,12 +137,10 @@ export function drawLabels(ctx, peaks, project, opt) {
     ctx.translate(L.x, by); ctx.rotate(TAG_A);
     // cartello da sentiero: tavoletta chiara con la punta verso la cima; punta rossa per le
     // 10 grandi, tutto rosso per la vetta cercata
-    ctx.beginPath();
-    ctx.moveTo(0, 0); ctx.lineTo(TIP, -T); ctx.lineTo(L.w, -T); ctx.lineTo(L.w, T); ctx.lineTo(TIP, T); ctx.closePath();
+    roundPoly(ctx, [[0, 0], [TIP, -T], [L.w, -T], [L.w, T], [TIP, T]], [2, 5, 9, 9, 5]);
     ctx.fillStyle = sel ? '#d62a1e' : '#f4efe6'; ctx.fill();
     if (L.p.top && !sel) {
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(TIP, -T); ctx.lineTo(TIP, T); ctx.closePath();
-      ctx.fillStyle = '#d62a1e'; ctx.fill();
+      ctx.save(); ctx.clip(); ctx.fillStyle = '#d62a1e'; ctx.fillRect(0, -T, TIP, TAG_T); ctx.restore();
     }
     ctx.fillStyle = sel ? '#fff' : '#0e0f10';
     ctx.font = F_NAME; ctx.fillText(L.name, TIP + 5, 1);

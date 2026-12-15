@@ -21,33 +21,35 @@
 
       <div class="ar-top" id="ar-top">
         <div class="ar-bar">
-          <button class="find" id="btn-find">
+          <button class="find glass" id="btn-find">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>Cerca una vetta</button>
-          <button class="ico" id="btn-cam" aria-label="Fotocamera" aria-pressed="true">
+          <button class="ico glass" id="btn-cam" aria-label="Fotocamera" aria-pressed="true">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-          <button class="ico" id="btn-calib" aria-label="Regola la vista">
+          <button class="ico glass" id="btn-calib" aria-label="Regola la vista">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
         </div>
-        <button class="status" id="status"></button>
+        <button class="status glass" id="status"></button>
       </div>
 
       <div class="guide" id="guide" hidden>
-        <button class="guide-sign" id="guide-sign"><b id="guide-name"></b><span id="guide-text"></span></button>
-        <button class="guide-x" id="guide-x" aria-label="Smetti di cercare">×</button>
+        <div class="guide-in glass">
+          <button class="guide-sign" id="guide-sign"><i class="guide-dir" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></i><span><b id="guide-name"></b><span id="guide-text"></span></span></button>
+          <button class="guide-x" id="guide-x" aria-label="Smetti di cercare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+        </div>
       </div>
 
       <div class="ar-bottom">
-        <button class="flat" id="btn-zoom" aria-label="Ingrandisci le montagne">1×</button>
-        <button class="flat" id="btn-recenter">
+        <button class="flat glass" id="btn-zoom" aria-label="Ingrandisci le montagne">1×</button>
+        <button class="flat glass" id="btn-recenter">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="5"/></svg>Ricentra</button>
       </div>
       <button class="btn primary sensors" id="btn-sensors" hidden>Attiva bussola e sensori</button>
     </section>
 
     <section id="view-peaks" class="view page" data-view="peaks">
+      <h1>Vette</h1>
       <div class="page-top">
-        <h1>Vette</h1>
-        <input id="peaks-q" type="search" aria-label="Cerca una vetta per nome" placeholder="Cerca per nome" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false">
+        <input id="peaks-q" class="glass" type="search" aria-label="Cerca una vetta per nome" placeholder="Cerca per nome" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false">
       </div>
       <p class="note" id="peaks-note"></p>
       <ul class="peaks" id="peaks-list"></ul>
@@ -59,11 +61,11 @@
         <div id="map"></div>
         <div class="lens" id="lens" aria-hidden="true"></div>
         <form class="place" id="search-form" role="search">
-          <input id="search-q" type="search" aria-label="Cerca un posto" placeholder="Cerca un posto, es. Bardonecchia" enterkeyhint="search" autocomplete="off">
-          <ul class="results" id="search-results" hidden></ul>
+          <input id="search-q" class="glass" type="search" aria-label="Cerca un posto" placeholder="Cerca un posto, es. Bardonecchia" enterkeyhint="search" autocomplete="off">
+          <ul class="results glass" id="search-results" hidden></ul>
         </form>
       </div>
-      <div class="zone" id="zone">
+      <div class="zone glass" id="zone">
         <p class="zone-main" id="zone-main"></p>
         <p class="zone-sub" id="zone-sub"></p>
         <button class="btn primary" id="btn-zone">Scarica vette</button>
@@ -78,27 +80,29 @@
   <div class="progress" id="progress"><i></i></div>
   <div class="toast" id="toast" role="status"></div>
 
-  <nav class="tabs">
-    <button data-tab="ar" class="on">Inquadra</button>
-    <button data-tab="peaks">Vette</button>
-    <button data-tab="map">Zone</button>
+  <nav class="tabs glass" id="tabs">
+    <button data-tab="ar" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="m6.5 16 4-6.500 2.500 3.500 1.500-2 3 5"/></svg>Inquadra</button>
+    <button data-tab="peaks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19 9 6l4.500 8L16 10l6 9zM6.800 10.200 9 12l2-2.300"/></svg>Vette</button>
+    <button data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Zone</button>
   </nav>
 
   <section class="overlay" id="finder" hidden>
     <div class="finder-top">
-      <input id="finder-q" type="search" aria-label="Cerca una vetta" placeholder="Nome della vetta" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false">
-      <button class="link" id="finder-close">Chiudi</button>
+      <input id="finder-q" class="glass" type="search" aria-label="Cerca una vetta" placeholder="Nome della vetta" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button class="close" id="finder-close" aria-label="Chiudi la ricerca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
     </div>
     <ul class="peaks" id="finder-list"></ul>
   </section>
 
   <article class="overlay" id="peak" hidden aria-labelledby="peak-name">
-    <button class="close" id="peak-close" aria-label="Chiudi la scheda">×</button>
-    <div class="relief" id="relief">
-      <canvas id="relief-canvas" aria-label="Modello 3D della montagna, trascina per girarlo"></canvas>
+    <button class="close glass" id="peak-close" aria-label="Chiudi la scheda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+    <div class="relief-slot"><div class="relief" id="relief">
+      <canvas id="relief-canvas" aria-label="Modello 3D della montagna"></canvas>
       <span class="relief-top" id="relief-top" hidden></span><span class="relief-n" id="relief-n" hidden>N</span>
       <p class="relief-msg" id="relief-msg"></p>
-    </div>
+      <button class="relief-open glass" id="relief-open" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>Esplora</button>
+      <p class="relief-tip glass">Gira con un dito, ingrandisci con due</p>
+    </div></div>
     <div class="peak-body">
       <h1 id="peak-name"></h1>
       <p class="peak-ele"><span id="peak-ele"></span></p>
@@ -115,16 +119,16 @@
     </div>
   </article>
 
-  <aside class="sheet" id="packs-sheet" hidden>
-    <button class="close" data-close aria-label="Chiudi">×</button>
+  <aside class="sheet glass" id="packs-sheet" hidden>
+    <button class="close" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
     <h2>Zone scaricate</h2>
     <p class="note" id="install-note" hidden>Stai usando Safari: le zone scaricate qui non compaiono nell'app sulla schermata Home. <button class="link" id="btn-install-help">Come installarla</button></p>
     <ul class="packs" id="packs"></ul>
     <p class="credit">Terreno: Terrain Tiles, AWS Open Data e Mapzen. Vette: © OpenStreetMap contributors, ODbL. Mappa: OpenTopoMap, CC-BY-SA.</p>
   </aside>
 
-  <aside class="sheet" id="calib" hidden>
-    <button class="close" data-close aria-label="Chiudi">×</button>
+  <aside class="sheet glass" id="calib" hidden>
+    <button class="close" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
     <h2>Regola la vista</h2>
     <p class="note">Se il disegno è più alto o più basso delle montagne vere, trascinalo in su o in giù col dito. Di lato resta fermo: se è spostato, usa Ricentra oppure questo:</p>
     <button class="btn" id="btn-align">Allinea alla linea del cielo</button>
@@ -135,8 +139,8 @@
     <label class="check"><input type="checkbox" id="s-ridges"> Disegna le creste sopra l'immagine</label>
   </aside>
 
-  <aside class="sheet" id="install-card" hidden>
-    <button class="close" id="install-close" aria-label="Chiudi">×</button>
+  <aside class="sheet glass" id="install-card" hidden>
+    <button class="close" id="install-close" aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
     <h2>Metti Creste sulla schermata Home</h2>
     <ol class="steps">
       <li>Tocca <b>Condividi</b> nella barra di Safari</li>

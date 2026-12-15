@@ -2,7 +2,7 @@
 import { DEG, dirVec, vecToAzEl, angDiff } from './geo.js';
 import { BINS } from './horizon-core.js';
 import { dot } from './sensors.js';
-import { drawRidges, drawLabels, importance, hitAt } from './render.js';
+import { drawRidges, drawLabels, importance, hitAt, roundPoly } from './render.js';
 
 export const MAX_ZOOM = 8;
 export const MAX_PITCH_FIX = 4; // gradi: quanto si può alzare o abbassare a mano il disegno
@@ -105,9 +105,10 @@ export class ARView {
   drawCompass(ctx, cam, heading, pitch, W, y) {
     const ppd = cam.focal * DEG; // pixel per grado al centro
     const step = ppd > 22 ? 1 : ppd > 9 ? 5 : 10, label = ppd > 22 ? 5 : ppd > 9 ? 15 : 30;
-    const g = ctx.createLinearGradient(0, y - 6, 0, y + 40);
-    g.addColorStop(0, 'rgba(14,15,16,0)'); g.addColorStop(0.35, 'rgba(14,15,16,.55)'); g.addColorStop(1, 'rgba(14,15,16,.7)');
-    ctx.fillStyle = g; ctx.fillRect(0, y - 6, W, 50);
+    // sfuma fino al fondo, dietro la barra sospesa
+    const end = this.canvas.clientHeight, g = ctx.createLinearGradient(0, y - 30, 0, end);
+    g.addColorStop(0, 'rgba(14,15,16,0)'); g.addColorStop(0.3, 'rgba(14,15,16,.5)'); g.addColorStop(1, 'rgba(14,15,16,.62)');
+    ctx.fillStyle = g; ctx.fillRect(0, y - 30, W, end - y + 30);
     ctx.textAlign = 'center';
     ctx.font = '500 12px "IBM Plex Mono", ui-monospace, monospace';
     const half = W / 2 / ppd + step;
@@ -143,15 +144,13 @@ export class ARView {
     ctx.textBaseline = 'middle';
     for (const k of ['l', 'r']) {
       const it = near[k]; if (!it) continue;
-      const h = 28, y = ribbonY - 104, tip = 11, maxW = W / 2 - 14;
+      const h = 30, y = ribbonY - 112, tip = 11, maxW = W / 2 - 14;
       ctx.font = '600 15px "Barlow Condensed", system-ui, sans-serif';
       let label = it.p.name;
       while (label.length > 5 && ctx.measureText(label).width + tip + 22 > maxW) label = label.slice(0, -2).trimEnd() + '…';
-      const w = ctx.measureText(label).width + tip + 22, x = k === 'l' ? 8 : W - 8 - w;
-      ctx.beginPath();
-      if (k === 'l') { ctx.moveTo(x, y + h / 2); ctx.lineTo(x + tip, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x + tip, y + h); }
-      else { ctx.moveTo(x + w, y + h / 2); ctx.lineTo(x + w - tip, y); ctx.lineTo(x, y); ctx.lineTo(x, y + h); ctx.lineTo(x + w - tip, y + h); }
-      ctx.closePath();
+      const w = ctx.measureText(label).width + tip + 22, x = k === 'l' ? 12 : W - 12 - w;
+      roundPoly(ctx, k === 'l' ? [[x, y + h / 2], [x + tip, y], [x + w, y], [x + w, y + h], [x + tip, y + h]]
+        : [[x + w, y + h / 2], [x + w - tip, y], [x, y], [x, y + h], [x + w - tip, y + h]], [2, 5, 10, 10, 5]);
       ctx.fillStyle = '#f4efe6'; ctx.fill();
       ctx.save(); ctx.clip(); ctx.fillStyle = '#d62a1e'; ctx.fillRect(k === 'l' ? x : x + w - tip, y, tip, h); ctx.restore();
       ctx.fillStyle = '#0e0f10';
