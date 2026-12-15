@@ -13,10 +13,14 @@ const cardinal = (a) => CARD[Math.round(a / 22.5) % 16];
 // ---------------- impostazioni ----------------
 const DEFAULTS = { camera: true, fov: 66, headingOffset: 0, pitchOffset: 0, declination: 3.2, ridges: true };
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('creste-settings') || '{}'));
+// le correzioni salvate prima della nuova lettura dei sensori compensavano un errore che
+// non c'è più: azzerate una volta sola
+if ((settings.sensorsV || 0) < 2) { settings.headingOffset = 0; settings.pitchOffset = 0; settings.sensorsV = 2; }
 settings.save = () => {
   const { save, ...rest } = settings; void save;
   localStorage.setItem('creste-settings', JSON.stringify(rest));
 };
+settings.save();
 
 // ---------------- stato ----------------
 const state = {

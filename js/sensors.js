@@ -39,12 +39,20 @@ function deviceAxes(alpha, beta, gamma) {
   return { right, up, fwd: [-back[0], -back[1], -back[2]] };
 }
 
+const wrap180 = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
+// rotazione attorno alla verticale: +deg sposta la direzione in senso orario (verso est)
+const rotZ = (v, deg) => {
+  const c = Math.cos(deg * DEG), s = Math.sin(deg * DEG);
+  return [v[0] * c + v[1] * s, -v[0] * s + v[1] * c, v[2]];
+};
+
 export class Orientation {
   constructor() {
     this.f = null; this.u = null;
     this.absolute = false;
     this.listeners = new Set();
-    this.smoothing = 0.22;
+    this.yaw = null;      // iOS: scostamento fra lo zero del giroscopio e il nord della bussola
+    this._yawOut = 0;     // letture di bussola consecutive molto diverse (per riallinearsi)
     this._onAbs = (e) => this._handle(e, true);
     this._onRel = (e) => this._handle(e, false);
   }
@@ -58,27 +66,53 @@ export class Orientation {
   }
   _handle(e, isAbs) {
     if (e.alpha == null || e.beta == null) return;
-    let alpha = e.alpha;
-    if (!isAbs) {
-      if (typeof e.webkitCompassHeading === 'number') alpha = 360 - e.webkitCompassHeading; // iOS
-      else if (!e.absolute) { if (this.absolute) return; } // Android: preferiamo l'evento assoluto
-    }
-    if (isAbs || typeof e.webkitCompassHeading === 'number' || e.absolute) this.absolute = true;
+    const ios = !isAbs && typeof e.webkitCompassHeading === 'number';
+    if (!isAbs && !ios && !e.absolute && this.absolute) return; // Android: preferiamo l'evento assoluto
+    if (isAbs || ios || e.absolute) this.absolute = true;
 
-    const ax = deviceAxes(alpha, e.beta, e.gamma || 0);
+    // alpha/beta/gamma vanno usati sempre insieme: sono una sola rotazione. Col telefono
+    // in verticale iOS divide il giro fra alpha e gamma in modo instabile, quindi non si
+    // può sostituire alpha con la bussola (dava errori di 2×gamma e salti).
+    const ax = deviceAxes(e.alpha, e.beta, e.gamma || 0);
     // rotazione dello schermo (portrait/landscape)
     const ang = ((screen.orientation?.angle ?? window.orientation ?? 0) * DEG);
     const c = Math.cos(ang), s = Math.sin(ang);
     // "su" dello schermo; la destra si ricava poi come f × u
-    const su = [s * ax.right[0] + c * ax.up[0], s * ax.right[1] + c * ax.up[1], s * ax.right[2] + c * ax.up[2]];
-    if (!this.f) { this.f = ax.fwd; this.u = su; }
+    let fwd = ax.fwd;
+    let su = [s * ax.right[0] + c * ax.up[0], s * ax.right[1] + c * ax.up[1], s * ax.right[2] + c * ax.up[2]];
+
+    if (ios) {
+      // iOS: il giroscopio ha lo zero di alpha in una direzione qualsiasi. La bussola dà il
+      // nord: ne ricavo solo lo scostamento, filtrato lentamente (la bussola è rumorosa).
+      // Riferimento della bussola: il dorso col telefono in verticale, la cima da piatto.
+      const ref = Math.abs(fwd[2]) < 0.7 ? fwd : Math.abs(ax.up[2]) < 0.45 ? ax.up : null;
+      if (ref && !(e.webkitCompassAccuracy < 0)) this._updateYaw(wrap180(e.webkitCompassHeading - Math.atan2(ref[0], ref[1]) / DEG));
+      if (this.yaw == null) return;
+      fwd = rotZ(fwd, this.yaw); su = rotZ(su, this.yaw);
+    }
+
+    if (!this.f) { this.f = fwd; this.u = su; }
     else {
-      const k = this.smoothing;
-      // evita di mediare attraverso il salto 0/360 su vettori: lavorando in 3D non serve
-      this.f = norm(this.f.map((v, i) => v + (ax.fwd[i] - v) * k));
+      // filtro adattivo: smorza il tremolio da fermo, segue subito i movimenti veri
+      const moved = Math.acos(Math.min(1, dot(this.f, fwd))) / DEG;
+      const k = Math.min(0.85, 0.12 + moved / 6);
+      this.f = norm(this.f.map((v, i) => v + (fwd[i] - v) * k));
       this.u = norm(this.u.map((v, i) => v + (su[i] - v) * k));
     }
     for (const fn of this.listeners) fn();
+  }
+
+  _updateYaw(off) {
+    if (this.yaw == null) { this.yaw = off; return; }
+    const d = wrap180(off - this.yaw);
+    if (Math.abs(d) > 25) {
+      // una lettura isolata molto diversa è un disturbo; se dura (~1 s) la bussola ha
+      // ragione (ricalibrata o telefono ruotato molto in fretta): mi riallineo
+      if (++this._yawOut < 40) return;
+      this.yaw = off; this._yawOut = 0; return;
+    }
+    this._yawOut = 0;
+    this.yaw = wrap180(this.yaw + d * 0.03);
   }
   // Base camera con correzioni (gradi): heading (+ declinazione) e pitch
   basis(headingOffset = 0, pitchOffset = 0) {
