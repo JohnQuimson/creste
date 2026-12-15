@@ -3,12 +3,13 @@ import { MAX_DIST } from './dem.js';
 import { Orientation, startCamera, stopCamera, requestOrientationPermission, watchGPS } from './sensors.js';
 import { ARView } from './ar.js';
 import { Panorama } from './panorama.js';
-import { listPacks, regionPlan, zonePlan, estimateMB, downloadPack, removePack } from './packs.js';
-import { loadAllPeaks, mergeTop, fetchPeaksBBox, REGION_BBOX } from './peaks.js';
+import { listPacks, regionPlan, zonePlan, planFor, estimateMB, downloadPack, removePack, coverageAt, verifyPack, markPack, ZONE_DETAIL, ZONE_PEAKS } from './packs.js';
+import { loadAllPeaks, mergeTop, fetchPeaksBBox } from './peaks.js';
 
 const $ = (s) => document.querySelector(s);
 const CARD = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
 const cardinal = (a) => CARD[Math.round(a / 22.5) % 16];
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // ---------------- impostazioni ----------------
 const DEFAULTS = { camera: true, fov: 66, headingOffset: 0, pitchOffset: 0, declination: 3.2, ridges: true };
@@ -51,7 +52,25 @@ function renderWhere() {
   el.innerHTML = `${o.lat.toFixed(4)}, ${o.lon.toFixed(4)}${h} · ${src}${n}`;
   $('#btn-pos').classList.toggle('manual', !!state.manual);
   $('#btn-pos').textContent = state.manual ? 'MANUALE' : 'GPS';
+  renderOffline();
 }
+
+// Indicatore in Inquadra: si può usare qui senza rete?
+function renderOffline() {
+  const chip = $('#offline-chip'), o = observer();
+  if (!o) { chip.hidden = true; return; }
+  const cov = coverageAt(o.lat, o.lon), online = navigator.onLine;
+  const name = cov ? `<b>${esc(cov.pack.name)}</b>` : '';
+  let cls = '', html;
+  if (cov && cov.pack.ok === false) { cls = 'warn'; html = `${name} incompleta · tocca per completarla`; }
+  else if (cov?.level === 3) { cls = 'ok'; html = `Pronta offline · ${name}`; }
+  else if (cov?.level === 2) { cls = 'warn'; html = `Offline con ${name} (a ${fmtKm(cov.d)}): poco dettaglio vicino`; }
+  else if (cov?.level === 1) { cls = 'warn'; html = online ? 'Qui offline solo dati grossolani · tocca per scaricare la zona' : 'Senza rete · qui solo dati grossolani'; }
+  else if (online) html = 'Online · tocca per scaricare la zona e usarla senza rete';
+  else { cls = 'bad'; html = 'Senza rete e senza dati scaricati per questo posto'; }
+  chip.className = `status-chip ${cls}`; chip.innerHTML = html; chip.hidden = false;
+}
+$('#offline-chip').onclick = () => { const o = observer(); if (o) openZoneAt(o.lat, o.lon); };
 
 // ---------------- viste ----------------
 const orientation = new Orientation();
@@ -137,10 +156,7 @@ worker.onmessage = (e) => {
 
 async function ensureLivePeaks(o) {
   // se online e il punto non è coperto da un pacchetto, scarica al volo le cime intorno
-  const packs = listPacks();
-  const covered = packs.some((p) => (p.type === 'zone' && haversine(o.lat, o.lon, p.lat, p.lon) < 40000) ||
-    (p.type === 'region' && o.lat > REGION_BBOX[0] + 0.3 && o.lat < REGION_BBOX[2] - 0.3 && o.lon > REGION_BBOX[1] + 0.3 && o.lon < REGION_BBOX[3] - 0.3));
-  if (covered || !navigator.onLine) return;
+  if (coverageAt(o.lat, o.lon) || !navigator.onLine) return;
   const key = `${o.lat.toFixed(1)},${o.lon.toFixed(1)}`;
   if (state.livePeaksKey === key) return;
   try {
@@ -222,12 +238,12 @@ $('#btn-cam').onclick = async () => { settings.camera = !settings.camera; settin
 $('#btn-start').onclick = async () => {
   $('#intro').hidden = true;
   localStorage.setItem('creste-started', '1');
-  startGPS();
+  startGPS(); maybeShowInstall();
   await startAR();
 };
 $('#btn-pano-only').onclick = async () => {
   $('#intro').hidden = true; localStorage.setItem('creste-started', '1');
-  settings.camera = false; settings.save(); startGPS(); await startAR();
+  settings.camera = false; settings.save(); startGPS(); maybeShowInstall(); await startAR();
 };
 
 $('#btn-pos').onclick = () => {
@@ -260,9 +276,23 @@ $('#calib-close').onclick = () => { $('#calib').hidden = true; };
 $('#btn-reset').onclick = () => { settings.headingOffset = 0; settings.pitchOffset = 0; settings.save(); syncCalib(); ar.request(); };
 
 // ---------------- mappa e pacchetti ----------------
-let map = null, L = null, pickMarker = null, meMarker = null, packLayer = null, peakLayer = null, picked = null;
-async function initMap() {
-  if (map) { setTimeout(() => map.invalidateSize(), 30); return; }
+let map = null, L = null, pickMarker = null, meMarker = null, packLayer = null, peakLayer = null, previewLayer = null, picked = null;
+let mapReady = null;
+function initMap() {
+  if (mapReady) { if (map) setTimeout(() => map.invalidateSize(), 30); return mapReady; }
+  return (mapReady = createMap());
+}
+// apre la scheda Zone già sul punto indicato (es. dove sei adesso)
+async function openZoneAt(lat, lon) {
+  setView('map');
+  await initMap();
+  map.invalidateSize();
+  setPicked(lat, lon);
+  // il pannello in basso copre parte della mappa: centro il cerchio nella parte visibile
+  const sheet = innerWidth < 900 ? $('.map-sheet').offsetHeight : 0;
+  map.fitBounds(L.latLng(lat, lon).toBounds(ZONE_DETAIL * 2.4), { animate: false, paddingTopLeft: [0, 56], paddingBottomRight: [0, sheet] });
+}
+async function createMap() {
   L = await import('../vendor/leaflet/leaflet-src.esm.js');
   const o = observer() || { lat: 45.07, lon: 7.4 };
   map = L.map('map', { zoomControl: false, attributionControl: true }).setView([o.lat, o.lon], 10);
@@ -272,6 +302,7 @@ async function initMap() {
   }).addTo(map);
   packLayer = L.layerGroup().addTo(map);
   peakLayer = L.layerGroup().addTo(map);
+  previewLayer = L.layerGroup().addTo(map);
   map.on('click', (e) => setPicked(e.latlng.lat, e.latlng.lng));
   renderPacks(); updateMapMe(); updateMapPeaks();
 }
@@ -282,8 +313,14 @@ function setPicked(lat, lon) {
     pickMarker = L.marker([lat, lon], { icon, draggable: true }).addTo(map);
     pickMarker.on('dragend', () => { const p = pickMarker.getLatLng(); setPicked(p.lat, p.lng); });
   } else pickMarker.setLatLng([lat, lon]);
-  const plan = zonePlan(lat, lon);
-  $('#picked').innerHTML = `Punto: <b>${lat.toFixed(4)}, ${lon.toFixed(4)}</b> · pacchetto zona ≈ ${estimateMB(plan)} MB`;
+  // anteprima di cosa copre il pacchetto, prima di scaricarlo
+  previewLayer.clearLayers();
+  L.circle([lat, lon], { radius: ZONE_DETAIL, color: '#d62a1e', weight: 2, fillColor: '#d62a1e', fillOpacity: 0.1, interactive: false }).addTo(previewLayer);
+  L.circle([lat, lon], { radius: ZONE_PEAKS, color: '#d62a1e', weight: 1.5, dashArray: '5 6', fill: false, interactive: false }).addTo(previewLayer);
+  const plan = zonePlan(lat, lon), cov = coverageAt(lat, lon);
+  const already = cov?.level === 3 ? `<br>Già coperto da <b>${esc(cov.pack.name)}</b>.` : '';
+  $('#picked').innerHTML = `Punto: <b>${lat.toFixed(4)}, ${lon.toFixed(4)}</b> · pacchetto ≈ ${estimateMB(plan)} MB<br>` +
+    `<span class="legend">Cerchio pieno: terreno dettagliato (${ZONE_DETAIL / 1000} km). Tratteggiato: cime con nome (${ZONE_PEAKS / 1000} km). Le montagne lontane si vedono fino a 250 km.</span>${already}`;
   $('#btn-zone').disabled = false; $('#btn-observe').disabled = false;
 }
 function updateMapMe() {
@@ -306,9 +343,17 @@ function renderPacks() {
   packLayer?.clearLayers();
   for (const p of packs) {
     const li = document.createElement('li');
-    li.innerHTML = `<div><strong></strong><small>${p.peaks.toLocaleString('it-IT')} cime · ${p.mb} MB · ${new Date(p.date).toLocaleDateString('it-IT')}</small></div>
-      <button data-a="go">Vai</button><button data-a="del">Elimina</button>`;
+    li.innerHTML = `<div><strong></strong><small><span class="st">controllo…</span> · ${p.peaks.toLocaleString('it-IT')} cime · ${p.mb.toLocaleString('it-IT')} MB · ${new Date(p.date).toLocaleDateString('it-IT')}</small></div>
+      <button data-a="fix" hidden>Completa</button><button data-a="go">Vai</button><button data-a="del">Elimina</button>`;
     li.querySelector('strong').textContent = p.name;
+    const st = li.querySelector('.st'), fix = li.querySelector('[data-a=fix]');
+    verifyPack(p).then((c) => {
+      st.textContent = c.ok ? '✓ pronta offline' : `incompleta${c.missing ? ` (mancano ${c.missing} pezzi di terreno)` : ''}${c.peaksOk ? '' : ' · cime mancanti'}`;
+      st.className = c.ok ? 'st ok-tag' : 'st bad-tag';
+      fix.hidden = c.ok;
+      if (p.ok !== c.ok) { markPack(p.id, { ok: c.ok, missing: c.missing }); renderOffline(); }
+    }).catch(() => { st.textContent = 'stato non verificabile'; });
+    fix.onclick = (e) => runDownload(planFor(p), e.currentTarget);
     li.querySelector('[data-a=go]').onclick = () => map?.setView([p.lat, p.lon], p.type === 'region' ? 8 : 11);
     li.querySelector('[data-a=del]').onclick = async () => {
       if (!confirm(`Eliminare "${p.name}" dal telefono?`)) return;
@@ -316,8 +361,8 @@ function renderPacks() {
     };
     ul.appendChild(li);
     if (packLayer && p.type === 'zone') {
-      L.circle([p.lat, p.lon], { radius: 12000, color: '#f1d49b', weight: 1, fillOpacity: 0.05 }).addTo(packLayer);
-      L.circle([p.lat, p.lon], { radius: 50000, color: '#f1d49b', weight: 1, dashArray: '4 6', fill: false }).addTo(packLayer);
+      L.circle([p.lat, p.lon], { radius: ZONE_DETAIL, color: '#f1d49b', weight: 1, fillOpacity: 0.05 }).addTo(packLayer);
+      L.circle([p.lat, p.lon], { radius: ZONE_PEAKS, color: '#f1d49b', weight: 1, dashArray: '4 6', fill: false }).addTo(packLayer);
     }
   }
 }
@@ -328,9 +373,10 @@ async function runDownload(plan, btn) {
   downloading = new AbortController();
   const label = btn.textContent; btn.textContent = 'Annulla';
   try {
-    await downloadPack(plan, { signal: downloading.signal, onProgress: ({ p, label: l }) => { progress(p); $('#picked').textContent = l; } });
-    await reloadPeaks(); renderPacks();
-    toast(`"${plan.name}" disponibile offline`);
+    const { pack, check } = await downloadPack(plan, { signal: downloading.signal, onProgress: ({ p, label: l }) => { progress(p); $('#picked').textContent = l; } });
+    await reloadPeaks(); renderPacks(); renderOffline();
+    if (check.ok) toast(`✓ "${pack.name}" pronta offline: terreno e ${pack.peaks.toLocaleString('it-IT')} cime nel telefono`, 4200);
+    else toast(`"${pack.name}" incompleta: mancano ${check.missing} pezzi${check.peaksOk ? '' : ' e le cime'}. Con la rete premi "Completa".`, 6000);
     state.computedAt = null; maybeRecompute();
   } catch (e) {
     toast(e.name === 'AbortError' ? 'Download annullato' : `Download non riuscito: ${e.message}`, 4000);
@@ -342,13 +388,55 @@ async function runDownload(plan, btn) {
 $('#btn-zone').onclick = (e) => picked && runDownload(zonePlan(picked.lat, picked.lon, $('#zone-name').value.trim() || 'Zona'), e.currentTarget);
 $('#btn-region').onclick = (e) => {
   const plan = regionPlan();
-  if (!downloading && !confirm(`Scaricare terreno e cime di Piemonte e Valle d'Aosta? Circa ${estimateMB(plan) + 3} MB.`)) return;
+  if (!downloading && !confirm(`Scaricare terreno e cime di Piemonte e Valle d'Aosta? Circa ${estimateMB(plan) + 1} MB.`)) return;
   runDownload(plan, e.currentTarget);
 };
 $('#btn-observe').onclick = () => {
   if (!picked) return;
   state.manual = { ...picked }; renderWhere(); compute(state.manual); setView('pano');
 };
+
+// ---------------- ricerca di un posto (serve la rete) ----------------
+$('#search-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $('#search-q').value.trim(), ul = $('#search-results');
+  if (!q) return;
+  $('#search-q').blur();
+  if (!navigator.onLine) { toast('Per cercare un posto serve la rete: tocca la mappa'); return; }
+  ul.hidden = false; ul.innerHTML = '<li class="empty">Cerco…</li>';
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=it&countrycodes=it,fr,ch&q=${encodeURIComponent(q)}`);
+    if (!r.ok) throw new Error(r.status);
+    const list = await r.json();
+    ul.innerHTML = list.length ? '' : '<li class="empty">Nessun risultato: prova un altro nome o tocca la mappa</li>';
+    for (const it of list) {
+      const li = document.createElement('li'), b = document.createElement('button');
+      const name = it.name || it.display_name.split(',')[0];
+      b.innerHTML = `${esc(name)}<small>${esc(it.display_name)}</small>`;
+      b.onclick = async () => {
+        ul.hidden = true;
+        await openZoneAt(+it.lat, +it.lon);
+        if (!$('#zone-name').value.trim()) $('#zone-name').value = name.slice(0, 40);
+        toast('Ora tocca il punto preciso dove sarai, se serve');
+      };
+      li.appendChild(b); ul.appendChild(li);
+    }
+  } catch { ul.innerHTML = '<li class="empty">Ricerca non riuscita: tocca la mappa nel punto giusto</li>'; }
+};
+
+// ---------------- installazione sull'iPhone ----------------
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installed = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+const needsInstall = isIOS && !installed;
+$('#install-note').hidden = !needsInstall;
+const showInstall = () => { $('#install-card').hidden = false; };
+$('#install-ok').onclick = $('#install-close').onclick = () => { $('#install-card').hidden = true; localStorage.setItem('creste-install-seen', '1'); };
+$('#btn-install-help').onclick = showInstall;
+function maybeShowInstall() {
+  if (needsInstall && !localStorage.getItem('creste-install-seen')) setTimeout(showInstall, 1500);
+}
+addEventListener('online', renderOffline);
+addEventListener('offline', renderOffline);
 
 // ---------------- bootstrap ----------------
 (async () => {
@@ -359,7 +447,7 @@ $('#btn-observe').onclick = () => {
   setView('ar');
   if (localStorage.getItem('creste-started')) {
     // riapertura: fotocamera subito, il panorama resta un'opzione
-    $('#intro').hidden = true; startGPS(); startAR();
+    $('#intro').hidden = true; startGPS(); maybeShowInstall(); startAR();
   }
   addEventListener('online', () => { state.computedAt = null; maybeRecompute(); });
 })();

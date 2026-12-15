@@ -29,6 +29,7 @@
           <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
       </div>
       <button class="zoom-btn" id="btn-zoom" title="Zoom (anche con due dita)">1×</button>
+      <button class="status-chip" id="offline-chip" hidden></button>
       <button class="tool sensors" id="btn-sensors" hidden>Attiva bussola e sensori</button>
       <p class="hint" id="ar-hint">Trascina per rifinire la sovrapposizione</p>
     </section>
@@ -42,9 +43,15 @@
       <div class="sheet map-sheet">
         <div class="sheet-grip"></div>
         <div class="map-actions">
-          <div class="picked" id="picked">Tocca la mappa per scegliere un punto (es. un bivacco)</div>
+          <p class="install-note" id="install-note" hidden>Stai usando Safari: le zone scaricate qui non saranno nell'app sulla schermata Home. <button class="link" id="btn-install-help">Come installarla</button></p>
+          <form class="row" id="search-form" role="search">
+            <input id="search-q" type="search" aria-label="Cerca un posto" placeholder="Cerca un posto — es. Bardonecchia" enterkeyhint="search" autocomplete="off">
+            <button class="btn narrow" type="submit">Cerca</button>
+          </form>
+          <ul class="results" id="search-results" hidden></ul>
+          <div class="picked" id="picked"><b>Per usarla senza rete:</b> cerca il posto o tocca la mappa dove sarai (es. il bivacco), controlla il cerchio e scarica la zona.</div>
           <div class="row">
-            <input id="zone-name" type="text" placeholder="Nome zona — es. Bivacco Rivero" maxlength="40">
+            <input id="zone-name" type="text" aria-label="Nome della zona" placeholder="Nome zona — es. Bivacco Rivero" maxlength="40">
           </div>
           <div class="row">
             <button class="btn primary" id="btn-zone" disabled>Scarica zona</button>
@@ -107,6 +114,19 @@
       <button class="btn" id="btn-reset">Azzera correzioni</button>
     </div>
     <p class="fine">Tieni il telefono lontano da oggetti metallici. Se il disegno ruota rispetto alle montagne, fai un "8" nell'aria per ricalibrare la bussola, poi premi Allinea.</p>
+  </aside>
+
+  <aside class="sheet card" id="install-card" hidden>
+    <button class="x" id="install-close" aria-label="Chiudi">×</button>
+    <p class="eyebrow">Installa sull'iPhone</p>
+    <h2>Mettila sulla schermata Home</h2>
+    <ol class="steps">
+      <li>Tocca <b>Condividi</b> <span class="share-ico" aria-hidden="true"></span> nella barra di Safari</li>
+      <li>Scegli <b>Aggiungi alla schermata Home</b></li>
+      <li>Tocca <b>Aggiungi</b>, poi apri Creste dall'icona</li>
+    </ol>
+    <p class="fine warn">Sull'iPhone l'app installata ha una memoria separata da Safari: scarica le zone offline <b>dall'app</b>, non da qui. Così iOS non le cancella neanche se non la usi per settimane.</p>
+    <div class="row"><button class="btn primary" id="install-ok">Ho capito</button></div>
   </aside>
 
   <section class="intro" id="intro">
