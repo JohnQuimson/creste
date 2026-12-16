@@ -35,21 +35,21 @@ const observer = () => state.manual || state.gps;
 function renderStatus() {
   const el = $('#status'), o = observer(), online = navigator.onLine;
   let cls = '', text = '';
-  if (!o) text = 'Cerco la tua posizione…';
-  else if (sole.otherDay) { cls = 'warn'; text = `Sole del ${sole.otherDay}. Torna a oggi`; }
-  else if (state.manual) { cls = 'warn'; text = 'Guardi da un punto scelto sulla mappa. Torna alla tua posizione'; }
+  if (!o) text = 'Cerco la posizione…';
+  else if (sole.otherDay) { cls = 'warn'; text = `Sole del ${sole.otherDay}, torna a oggi`; }
+  else if (state.manual) { cls = 'warn'; text = 'Torna alla tua posizione'; }
   else {
     const cov = coverageAt(o.lat, o.lon);
-    if (cov?.pack.ok === false) { cls = 'warn'; text = `${cov.pack.name} è incompleta. Completala prima di partire`; }
-    else if (cov?.level === 3) { cls = 'ok'; text = online ? 'Zona scaricata, funziona senza rete' : 'Senza rete, zona scaricata'; }
-    else if (online) text = 'Scarica questa zona per usarla senza rete';
-    else { cls = cov ? 'warn' : 'bad'; text = cov ? 'Senza rete: qui il terreno vicino è poco dettagliato' : 'Senza rete e zona non scaricata'; }
+    if (cov?.pack.ok === false) { cls = 'warn'; text = 'Zona incompleta'; }
+    else if (cov?.level === 3) { cls = 'ok'; text = online ? '' : 'Senza rete'; }
+    else if (online) text = 'Scarica zona';
+    else { cls = cov ? 'warn' : 'bad'; text = cov ? 'Senza rete, poco dettaglio' : 'Senza rete, zona non scaricata'; }
   }
-  el.className = `status glass ${cls}`; el.textContent = text;
+  el.className = `status glass ${cls}`; el.textContent = text; el.hidden = !text;
 }
 $('#status').onclick = () => {
   if (sole.otherDay) { sole.now(); renderStatus(); return; }
-  if (state.manual) { state.manual = null; renderStatus(); if (state.gps) compute(state.gps); else toast('Aspetto il GPS…'); return; }
+  if (state.manual) { state.manual = null; renderStatus(); if (state.gps) compute(state.gps); else toast('Cerco la posizione…'); return; }
   const o = observer(); if (!o) return;
   setView('map'); zone.show(o.lat, o.lon);
 };
@@ -125,7 +125,7 @@ function renderFinder() {
   const q = $('#finder-q').value.trim(), w = (p) => (p.top ? 9000 : 0) + (p.ele || 0);
   // senza testo: le più importanti che si vedono da qui
   const list = q ? vette.search(q, 30) : [...(state.result?.peaks || [])].sort((a, b) => w(b) - w(a)).slice(0, 20);
-  vette.rows($('#finder-list'), list, (p) => { closeFinder(); findInAR(p); }, q ? `Nessuna vetta si chiama “${q}”. Prova con una parte del nome.` : 'Scrivi il nome di una vetta, per esempio Monviso.');
+  vette.rows($('#finder-list'), list, (p) => { closeFinder(); findInAR(p); }, q ? 'Nessun risultato' : '');
 }
 const closeFinder = () => { $('#finder').hidden = true; $('#finder-q').blur(); };
 $('#btn-find').onclick = openFinder;
@@ -135,7 +135,7 @@ $('#finder-q').addEventListener('input', renderFinder);
 // Guida verso una vetta: il cartello indica dov'è, anche se altre montagne la coprono
 function findInAR(p) {
   state.target = p;
-  if (!observer()) toast('Aspetto la tua posizione, poi ti indico dov’è');
+  if (!observer()) toast('Cerco la posizione…');
   openAR(); placeTarget();
 }
 function placeTarget() {
@@ -143,7 +143,7 @@ function placeTarget() {
   const seen = state.result?.peaks.find((x) => x.id === p.id);
   const dist = haversine(o.lat, o.lon, p.lat, p.lon), h0 = state.result?.observer.h ?? 0;
   ar.setTarget(seen ? { ...seen, seen: true } : { ...p, dist, az: bearing(o.lat, o.lon, p.lat, p.lon), el: p.ele > 0 ? elevAngle(p.ele, h0, dist) / DEG : 0 });
-  $('#guide-name').textContent = p.name; $('#guide-text').textContent = 'Muovi il telefono per trovarla';
+  $('#guide-name').textContent = p.name; $('#guide-text').textContent = '';
   $('#guide').dataset.dir = ''; $('#guide').hidden = false;
 }
 function clearTarget() { state.target = null; ar.setTarget(null); $('#guide').hidden = true; }
@@ -151,8 +151,8 @@ $('#guide-x').onclick = clearTarget;
 $('#guide-sign').onclick = () => state.target && scheda.open(state.target);
 function renderGuide({ turn, tilt, inView }) {
   const a = Math.abs(Math.round(turn)), dir = inView || a < 4 ? '' : turn < 0 ? 'l' : 'r';
-  const text = inView ? (ar.target.seen || !state.result ? 'Eccola. Tocca per la scheda' : 'È qui dietro, coperta da altre montagne')
-    : dir ? `Gira a ${dir === 'l' ? 'sinistra' : 'destra'} di ${a}°` : tilt > 0 ? 'Alza il telefono' : 'Abbassa il telefono';
+  const text = inView ? (ar.target.seen || !state.result ? 'Eccola' : 'Coperta da altre montagne')
+    : dir ? `${a}° a ${dir === 'l' ? 'sinistra' : 'destra'}` : tilt > 0 ? 'Alza il telefono' : 'Abbassa il telefono';
   if ($('#guide-text').textContent !== text) $('#guide-text').textContent = text;
   if ($('#guide').dataset.dir !== dir) $('#guide').dataset.dir = dir;
 }
@@ -187,7 +187,7 @@ async function ensureLivePeaks(o) {
     state.livePeaks = await fetchPeaksBBox(bboxAround(o.lat, o.lon, 60000));
     state.livePeaksKey = key;
     await reloadPeaks();
-  } catch { toast('Non riesco a scaricare le vette qui attorno'); }
+  } catch { toast('Vette non scaricate'); }
 }
 
 async function reloadPeaks() {
@@ -222,7 +222,7 @@ function onPosition(pos) {
 }
 function startGPS() {
   if (stopGPS) return;
-  stopGPS = watchGPS(onPosition, (err) => state.gps || toast(err.code === 1 ? 'Posizione negata. Scegli un punto dalla scheda Zone' : 'GPS non disponibile', 4000));
+  stopGPS = watchGPS(onPosition, (err) => state.gps || toast(err.code === 1 ? 'Posizione negata, scegli un punto in Zone' : 'GPS non disponibile', 4000));
 }
 
 async function enableSensors() {
@@ -231,24 +231,34 @@ async function enableSensors() {
   orientation.start();
 }
 orientation.listeners.add(() => { if (!$('#btn-sensors').hidden) $('#btn-sensors').hidden = true; });
-const checkSensors = (ms) => setTimeout(() => { if (!orientation.f && $('#btn-sensors').hidden) toast('Nessun dato da bussola e sensori: la vista non può seguirti', 4500); }, ms);
+const checkSensors = (ms) => setTimeout(() => { if (!orientation.f && $('#btn-sensors').hidden) toast('Bussola non disponibile', 3500); }, ms);
 $('#btn-sensors').onclick = async () => { await enableSensors(); checkSensors(2000); };
 
 async function startAR() {
   await enableSensors(); checkSensors(2500);
   state.started = true; // "Inquadra" è attiva, con o senza fotocamera
+  setView('ar'); // prima la vista: su iPhone un video avviato da nascosto resta piccolo
   await applyCamera();
-  setView('ar');
 }
 
-async function applyCamera() {
-  const v = $('#video');
-  if (settings.camera) {
-    if (!v.srcObject) {
-      try { await startCamera(v); }
-      catch { settings.camera = false; settings.save(); toast('Fotocamera non disponibile: mostro le montagne disegnate', 4000); }
-    }
-  } else stopCamera(v);
+let starting = null;
+function applyCamera() {
+  if (settings.camera && !$('#video').srcObject) starting ||= openCamera().finally(() => { starting = null; });
+  if (!settings.camera) stopCamera($('#video'));
+  $('#video').hidden = !settings.camera;
+  $('#btn-cam').setAttribute('aria-pressed', settings.camera);
+  ar.request();
+  return starting;
+}
+// A ogni accensione un riquadro video nuovo e già visibile: quello usato prima, su iPhone,
+// può tornare con le misure vecchie e occupare solo un angolo dello schermo
+async function openCamera() {
+  const old = $('#video'), v = old.cloneNode(false);
+  stopCamera(old); v.hidden = false; v.muted = true; v.addEventListener('resize', () => ar.request());
+  old.replaceWith(v); ar.video = v;
+  try { await startCamera(v); }
+  catch { settings.camera = false; settings.save(); toast('Fotocamera non disponibile'); }
+  if (!settings.camera || state.view !== 'ar') stopCamera(v); // spenta, o cambiata scheda, mentre si accendeva
   v.hidden = !settings.camera;
   $('#btn-cam').setAttribute('aria-pressed', settings.camera);
   ar.request();
@@ -275,18 +285,18 @@ $('#btn-recenter').onclick = () => {
   navigator.geolocation.getCurrentPosition((p) => {
     state.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude };
     zone.me(); renderStatus(); compute(state.gps);
-    end(`Ricentrato. Posizione precisa a ${Math.round(p.coords.accuracy)} m`);
+    end(`Ricentrato, ±${Math.round(p.coords.accuracy)} m`);
   }, () => {
     if (state.gps) compute(state.gps);
-    end(state.gps ? 'Bussola ricentrata. Il GPS non risponde, uso l’ultima posizione' : 'Bussola ricentrata, ma il GPS non risponde');
+    end('Ricentrato, GPS non disponibile');
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
 };
 
 // ---------------- regola la vista ----------------
 $('#btn-align').onclick = () => {
   const r = ar.autoAlign();
-  if (r.ok) { settings.save(); syncCalib(); toast('Allineato alla linea del cielo'); }
-  else toast(`${r.reason}. Inquadra le montagne contro il cielo.`, 3600);
+  if (r.ok) { settings.save(); syncCalib(); toast('Allineato'); }
+  else toast('Inquadra le montagne contro il cielo', 3600);
 };
 const sliders = [['fov', '#s-fov', '#o-fov'], ['pitchOffset', '#s-pitch', '#o-pitch']];
 const deg = (v) => `${(+v).toLocaleString('it-IT', { maximumFractionDigits: 1 })}°`;
@@ -306,7 +316,7 @@ const installed = navigator.standalone === true || matchMedia('(display-mode: st
 const needsInstall = isIOS && !installed;
 $('#install-note').hidden = !needsInstall;
 const showInstall = () => { closeSheets(); $('#install-card').hidden = false; };
-$('#install-ok').onclick = $('#install-close').onclick = () => { $('#install-card').hidden = true; localStorage.setItem('creste-install-seen', '1'); };
+$('#install-close').onclick = () => { $('#install-card').hidden = true; localStorage.setItem('creste-install-seen', '1'); };
 $('#btn-install-help').onclick = showInstall;
 function maybeShowInstall() {
   if (needsInstall && !localStorage.getItem('creste-install-seen')) setTimeout(showInstall, 1500);

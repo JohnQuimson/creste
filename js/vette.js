@@ -1,5 +1,5 @@
 // Elenco delle vette: le più vicine, la ricerca per nome e le righe condivise con il cercatore.
-import { $, esc, cardinal, metres } from './ui.js';
+import { $, esc, metres } from './ui.js';
 import { haversine, bearing, fmtKm, DEG } from './geo.js';
 import { regionPeaks, mergeTop } from './peaks.js';
 import { norm } from './info.js';
@@ -57,7 +57,7 @@ export class Vette {
     ul.innerHTML = list.length || !empty ? '' : `<li class="none">${esc(empty)}</li>`;
     for (const p of list) {
       const li = document.createElement('li'), b = document.createElement('button');
-      b.innerHTML = `<span><b>${esc(p.name)}</b><small class="${seen.has(p.id) ? 'seen' : ''}">${p.dist != null ? `a ${fmtKm(p.dist)}, verso ${cardinal(p.az)}` : ''}</small></span>
+      b.innerHTML = `<span><b>${esc(p.name)}</b><small class="${seen.has(p.id) ? 'seen' : ''}">${p.dist != null ? `${fmtKm(p.dist)}${seen.has(p.id) ? ', si vede' : ''}` : ''}</small></span>
         <span class="ele">${metres(p)}</span>${p.az != null ? `<svg class="dir" style="--az:${p.az.toFixed(1)}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 18.5 20 12 16.5 5.5 20z"/></svg>` : ''}`;
       b.onclick = () => onPick(p);
       li.append(b); ul.append(li);
@@ -68,11 +68,9 @@ export class Vette {
     if (this.from !== this.ctx.peaks()) await this.load();
     const q = $('#peaks-q').value.trim(), o = this.ctx.observer(), note = $('#peaks-note');
     const list = q ? this.search(q, this.shown + 1) : this.nearest(this.shown + 1);
-    const anySeen = list.some((p) => this.ctx.visible().has(p.id));
-    note.textContent = q ? '' : !o ? 'Attiva la posizione per vedere le vette più vicine. La ricerca per nome funziona comunque.'
-      : anySeen ? 'Le più vicine a te. Il segnavia indica quelle che si vedono da dove sei.' : 'Le più vicine a te.';
+    note.textContent = q || o ? '' : 'Attiva la posizione per vedere le più vicine';
     note.hidden = !note.textContent;
-    this.rows($('#peaks-list'), list.slice(0, this.shown), this.ctx.open, q ? `Nessuna vetta si chiama “${q}”. Prova con una parte del nome.` : o ? 'Nessuna vetta nota qui attorno.' : '');
+    this.rows($('#peaks-list'), list.slice(0, this.shown), this.ctx.open, q || o ? 'Nessun risultato' : '');
     $('#peaks-more').hidden = list.length <= this.shown;
   }
 }

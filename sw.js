@@ -21,6 +21,7 @@ const FILES = [
   "js/horizon-core.js",
   "js/horizon.worker.js",
   "js/info.js",
+  "js/mappa.js",
   "js/packs.js",
   "js/peaks.js",
   "js/relief.js",
@@ -33,13 +34,8 @@ const FILES = [
   "js/vette.js",
   "js/zone.js",
   "manifest.webmanifest",
-  "vendor/leaflet/images/layers-2x.png",
-  "vendor/leaflet/images/layers.png",
-  "vendor/leaflet/images/marker-icon-2x.png",
-  "vendor/leaflet/images/marker-icon.png",
-  "vendor/leaflet/images/marker-shadow.png",
-  "vendor/leaflet/leaflet-src.esm.js",
-  "vendor/leaflet/leaflet.css",
+  "vendor/maplibre/maplibre-gl.js",
+  "vendor/maplibre/maplibre-gl.css",
 ];
 
 self.addEventListener('install', (e) => {

@@ -51,7 +51,7 @@ js/sensors.js                fotocamera, GPS, orientamento -> base della camera
 js/ar.js                     vista AR + allineamento automatico
 js/render.js                 disegno di creste ed etichette (condiviso)
 sw.js                        service worker (app usabile offline)
-vendor/, fonts/              Leaflet e font in locale (niente CDN)
+vendor/, fonts/              MapLibre e font in locale (niente CDN)
 ```
 
 Nessuna build e nessun framework: si carica così com'è.
@@ -120,6 +120,7 @@ Il service worker usa la rete quando c'è (ogni deploy arriva subito) e la copia
   già nell'app, in "Zone scaricate".
 - **Testi e foto delle schede:** Wikipedia in italiano (CC BY-SA), Wikimedia Commons (licenza di ogni
   foto nella sua pagina), Wikidata (CC0).
-- **Mappa:** OpenTopoMap (CC-BY-SA). Per un uso intenso serve un fornitore di tile proprio.
+- **Mappa:** stile nostro (`js/mappa.js`) disegnato con MapLibre GL JS (BSD-3). Dati OpenStreetMap (ODbL) serviti da
+  OpenFreeMap con schema © OpenMapTiles, rilievo © Mapterhorn. Nessuna chiave; serve la rete.
 - **Overpass API:** servizio gratuito e condiviso. Va bene per scaricare le zone, non per
   interrogarlo di continuo.

@@ -75,17 +75,16 @@ export class Sole {
     const m = this.model, t = this.time ?? Date.now(), s = sunAt(t, this.at.lat, this.at.lon);
     const cur = m.path.find((x) => x.t > t - MIN && x.t <= t), e = m.vanish;
     let big, sub = '';
-    if (!e) big = 'Qui il sole non spunta dalle montagne';
+    if (!e) big = 'Qui il sole non spunta';
     else {
       const p = this.near(e.az), live = this.time == null;
       big = `${live && m.day > t ? 'Domani sparisce' : live && t > e.t ? 'È sparito' : 'Sparisce'} alle ${clock(e.t)}`;
-      sub = `Verso ${cardinal(e.az)}${p ? `, vicino a ${p.name}` : ''}.`;
-      if (live && cur?.lit) sub += ` Mancano ${span(e.t - t)}.`;
-      else if (live && m.appear.t > t) sub += ` Spunta alle ${clock(m.appear.t)}.`;
+      sub = p ? `Vicino a ${p.name}` : `Verso ${cardinal(e.az)}`;
+      if (live && cur?.lit) sub += `, fra ${span(e.t - t)}`;
     }
     $('#sun-big').textContent = big; $('#sun-sub').textContent = sub;
     $('#sun-at').textContent = this.time == null ? `Adesso, ${clock(t)}` : clock(t);
-    $('#sun-pos').textContent = s.el < -0.27 ? 'Sotto l’orizzonte' : `${deg(s.el)} di altezza, verso ${cardinal(s.az)}${cur && !cur.lit ? ', dietro le montagne' : ''}`;
+    $('#sun-pos').textContent = s.el < -0.27 ? 'Sotto l’orizzonte' : `${deg(s.el)}, ${cardinal(s.az)}${cur && !cur.lit ? ', dietro le montagne' : ''}`;
     $('#sun-now').hidden = this.time == null && !this.otherDay;
   }
 
@@ -96,23 +95,19 @@ export class Sole {
     sl.min = from; sl.max = to; sl.value = Math.round(((this.time ?? Date.now()) - m.day) / MIN);
     this.headline();
 
-    if (m.appear) { const p = this.near(m.appear.az); add('Spunta dalle montagne', clock(m.appear.t), p ? `vicino a ${p.name}` : `verso ${cardinal(m.appear.az)}`); }
+    if (m.appear) { const p = this.near(m.appear.az); add('Spunta', clock(m.appear.t), p ? `vicino a ${p.name}` : `verso ${cardinal(m.appear.az)}`); }
     for (let i = 1; i < m.lit.length; i++) add('Si nasconde', `${clock(m.lit[i - 1][1].t)}–${clock(m.lit[i][0].t)}`, this.near(m.lit[i - 1][1].az) ? `dietro ${this.near(m.lit[i - 1][1].az).name}` : '');
-    add('Punto più alto', clock(m.noon.t), `${deg(m.noon.el)} sopra l’orizzonte`);
-    if (m.golden && m.vanish && m.golden.t < m.vanish.t) add('Luce calda', `dalle ${clock(m.golden.t)}`, 'la migliore per le foto');
-    if (m.vanish) add('Sparisce dietro le montagne', clock(m.vanish.t), `verso ${cardinal(m.vanish.az)}`);
-    if (m.set) add('Tramonto senza montagne', clock(m.set.t));
-    if (m.dusk) add('Serve la frontale', `dalle ${clock(m.dusk.t)}`, 'fine del crepuscolo');
-    if (m.litMs) add('Sole diretto in tutto', span(m.litMs));
-    const y = sunDay(addDays(m.day, -1), this.at.lat, this.at.lon, null), d = Math.round((m.lengthMs - y.lengthMs) / MIN);
-    add('Durata del giorno', span(m.lengthMs), d === 0 ? 'come il giorno prima' : `${Math.abs(d)} min ${d > 0 ? 'in più' : 'in meno'} del giorno prima`);
+    if (m.golden && m.vanish && m.golden.t < m.vanish.t) add('Luce calda', `dalle ${clock(m.golden.t)}`);
+    if (m.vanish) add('Sparisce', clock(m.vanish.t), `verso ${cardinal(m.vanish.az)}`);
+    if (m.dusk) add('Buio', `dalle ${clock(m.dusk.t)}`);
+    if (m.litMs) add('Ore di sole', span(m.litMs));
     $('#sun-facts').innerHTML = rows.join('');
 
     const over = this.ctx.peaks().map((p) => ({ p, o: sunOver(m, p) })).filter((x) => x.o && x.o.above > 0)
       .sort((a, b) => importance(b.p) - importance(a.p))
       .filter((x, i, all) => !all.slice(0, i).some((y) => Math.abs(angDiff(x.p.az, y.p.az)) < 2)).slice(0, 6).sort((a, b) => a.o.t - b.o.t);
     $('#sun-over-h').hidden = !over.length;
-    $('#sun-over').innerHTML = over.map(({ p, o }) => `<div><dt>${esc(p.name)}</dt><dd><span class="num">${clock(o.t)}</span><small>${deg(o.above)} più in alto</small></dd></div>`).join('');
+    $('#sun-over').innerHTML = over.map(({ p, o }) => `<div><dt>${esc(p.name)}</dt><dd><span class="num">${clock(o.t)}</span></dd></div>`).join('');
   }
 
   // per la scheda di una vetta visibile

@@ -94,7 +94,7 @@ self.onmessage = async (ev) => {
 
     const ground = store.elev(m.lat, m.lon, 0);
     if (!(ground === ground)) {
-      post({ type: 'error', message: 'Nessun dato del terreno per questo punto. Scarica la zona o vai online.' });
+      post({ type: 'error', message: 'Terreno non scaricato, serve la rete' });
       return;
     }
     let h0 = Math.max(ground, m.altOverride || -1e9) + (m.eyeHeight ?? 2);
